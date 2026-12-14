@@ -8,11 +8,18 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Web.Script.Serialization;
+using System.Net;
+using System.Threading.Tasks;
 
 class Mirror : Form {
  const string Game="game_scarlett_master.exe", Host="vodka.exe", Launcher="vodka-launcher.exe";
  const string Viper=@"mods\everyone-is-mandy\viper_everyone_is_mandy.dll", Studio=@"人物工作台\VodkaStudio.exe";
  const string VH="6C773AFD0B17542A17F3A4DBDE92BD96FE7AD88EEC1B0CB2C7ADD9DD60C1E231";
+ const string OfficialHash="B20694FC48E4ED8D14CB02A888986C21D353CCF01E03AB414A5DEE4BE54D8408";
+ const string OfficialUrl="https://viper-mods.com/mods/viper_everyone_is_mandy.dll";
+ const string OfficialLabel="Everyone Is Mandy  ·  官网版已校验（本次使用）";
+ const int OfficialSize=328704, DownloadTimeout=20000;
+ byte[] downloaded;
  const string GH="E95020B2FA4A721DB3DF59FDECF75621730AC559D8835252F6C3B658D5A08993";
  const string HH="F2B06D8BCC588EC130666E1B19244B726EBD2D172A4820AAA7F4288450E1C41D";
  static string Home=AppDomain.CurrentDomain.BaseDirectory, Payload=P(Home,"Studio"), Pref=P(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"ViceCityNuanNuan\locations.txt");
@@ -22,6 +29,70 @@ class Mirror : Form {
  static string Hash(string file){
   if(!File.Exists(file))return "";
   using(var f=File.OpenRead(Install.CheckPath(file)))using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(f)).Replace("-","");
+ }
+ static bool KnownPlugin(string file){
+  if(String.IsNullOrEmpty(file)||!File.Exists(file))return false;
+  long size=new FileInfo(Install.CheckPath(file)).Length;
+  return size==OfficialSize?Hash(file)==OfficialHash:size==493056&&Hash(file)==VH;
+ }
+ static byte[] ReadOfficial(Stream source,long length){
+  if(length>=0&&length!=OfficialSize)throw new InvalidDataException("官网文件大小已变化，未导入。");
+  var bytes=new byte[OfficialSize];int pos=0;
+  while(pos<bytes.Length){
+   int n=source.Read(bytes,pos,bytes.Length-pos);
+   if(n==0)throw new InvalidDataException("下载不完整，未导入。");
+   pos+=n;
+  }
+  if(source.ReadByte()!=-1)throw new InvalidDataException("官网文件超过预期大小，未导入。");
+  using(var sha=SHA256.Create())
+   if(BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-","")!=OfficialHash)
+    throw new InvalidDataException("官网文件的 SHA-256 不匹配，未导入。请检查版本或更新安装工具。");
+  return bytes;
+ }
+ static byte[] DownloadOfficial(){
+  // The inbox C# compiler can target a framework with pre-TLS 1.2 defaults.
+  ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
+  var req=(HttpWebRequest)WebRequest.Create(OfficialUrl);
+  req.AllowAutoRedirect=false;req.Timeout=DownloadTimeout;req.ReadWriteTimeout=DownloadTimeout;
+  req.UserAgent="ViceCityNuanNuan/1.0";req.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
+  using(var timer=new System.Threading.Timer(_=>req.Abort(),null,DownloadTimeout,System.Threading.Timeout.Infinite))
+  using(var response=(HttpWebResponse)req.GetResponse()){
+   if(response.StatusCode!=HttpStatusCode.OK)throw new IOException("官网未直接返回插件文件，未导入。");
+   using(var stream=response.GetResponseStream())return ReadOfficial(stream,response.ContentLength);
+  }
+ }
+ async void GetOfficial(){
+  if(MessageBox.Show(this,"从作者网站下载 Everyone Is Mandy？\r\n"+OfficialUrl+
+    "\r\n\r\n大小 328704 字节，超时 20 秒。\r\nSHA-256  "+OfficialHash+
+    "\r\n\r\n仅在本次会话中缓存。安装前再次校验，不执行 DLL，不覆盖已有插件。离线时可用“选 DLL”。",
+    "罪城暖暖 · 官网下载",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return;
+  Enabled=false;UseWaitCursor=true;log.ForeColor=ForeColor;log.Text="正在从 viper-mods.com 下载并校验 Everyone Is Mandy…";
+  try{
+   var data=await Task.Run(new Func<byte[]>(DownloadOfficial));
+   if(IsDisposed)return;
+   downloaded=data;vip.Text=OfficialLabel;
+   Try(()=>Run("/check"));
+   log.Text="官网下载完成，大小及 SHA-256 校验通过。请点击“安装 / 升级”应用。\r\n"+log.Text;
+  }catch(Exception e){
+   if(!IsDisposed){
+    log.ForeColor=Color.FromArgb(160,52,32);
+    log.Text="官网下载失败。"+e.Message+"\r\n请检查网络，或使用“选 DLL”离线导入已支持的版本。\r\n"+OfficialUrl;
+   }
+  }finally{if(!IsDisposed){UseWaitCursor=false;Enabled=true;}}
+ }
+ // Only materialize the validated bytes while the file-based installer needs them.
+ static string WithCache(byte[] bytes,Func<string,string> use){
+  string path=Install.CheckPath(P(Path.GetTempPath(),"nuannuan-"+Guid.NewGuid().ToString("N")+".tmp"));
+  bool created=false;
+  try{
+   using(var f=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+    created=true;f.Write(bytes,0,bytes.Length);
+   }
+   using(File.OpenRead(path)){
+    if(Hash(path)!=OfficialHash)throw new InvalidDataException("临时文件校验失败，未导入。");
+    return use(path);
+   }
+  }finally{if(created)File.Delete(Install.CheckPath(path));}
  }
  static string Dir(string path){
   if(String.IsNullOrWhiteSpace(path))return "";
@@ -126,10 +197,10 @@ class Mirror : Form {
    list.Add((current==""?"新增  ":"冲突  ")+dst);
   }
   CheckPackage(Payload);
-  var vip=Hash(P(h,Viper));
-  if(vip!=VH){
-   if(vip!="")throw new Exception("已有 Everyone Is Mandy 的校验值不匹配，请另选干净环境。");
-   if(plugin==""||Hash(plugin)!=VH)throw new Exception("宿主与游戏构建匹配。请导入 MandyWave 的 Everyone Is Mandy 0.1.0 原始 DLL（6C773AFD…）。获取方式见说明。");
+  string existing=Install.CheckPath(P(h,Viper));
+  if(!KnownPlugin(existing)){
+   if(File.Exists(existing))throw new Exception("已有 Everyone Is Mandy 的校验值不匹配，请另选干净环境。");
+   if(!KnownPlugin(plugin))throw new Exception("请点击“官网下载”获取 Everyone Is Mandy，或用“选 DLL”离线导入。仅接受官网版（B20694FC…）或兼容版（6C773AFD…）。");
    imports.Add(Viper,plugin);list.Add("导入  "+Viper);
   }
   info="已匹配  VODKA 0.7.0  /  Xbox 1.0.2.1  /  ScriptHook VI\r\n"+(list.Count==0?"工作台已就绪，可以打开。":"待安装或修复 "+list.Count+" 项\r\n"+String.Join("\r\n",list));
@@ -150,16 +221,25 @@ class Mirror : Form {
     if(Eq(path,P(h,name=="VodkaStudio"?Studio:name+".exe")))throw new Exception("请先关闭此目录正在使用的 "+name+"，再安装或撤销。");
    }
  }
+ static string ApplyChecked(string h,Dictionary<string,string> imports,bool replace){
+  string path;
+  if(!imports.TryGetValue(Viper,out path))return Install.Apply(h,Payload,imports,replace);
+  using(File.OpenRead(Install.CheckPath(path))){
+   if(!KnownPlugin(path))throw new Exception("插件已发生变化，未导入。");
+   if(File.Exists(Install.CheckPath(P(h,Viper))))throw new Exception("目标已有插件，未覆盖。请重新检查。");
+   return Install.Apply(h,Payload,imports,replace);
+  }
+ }
  static string Execute(string op,string h,string g,string v,bool gui){
   if(op=="/undo"){SafeRoot(h);Idle(h);return Install.Undo(h);}
   string info;var imports=Plan(h,g,v,op=="/open",out info);
   if(op=="/check")return info;
   if(op=="/open"){var exe=P(h,Studio);Process.Start(new ProcessStartInfo(exe){UseShellExecute=true,WorkingDirectory=Path.GetDirectoryName(exe)});return "已打开罪城暖暖人物工作台。";}
   if(op!="/install")throw new Exception("未知命令。");
-  Idle(h);try{return Install.Apply(h,Payload,imports,false);}
+  Idle(h);try{return ApplyChecked(h,imports,false);}
   catch(Install.Conflict e){
    if(!gui||MessageBox.Show(e.Message+"\r\n\r\n备份并替换以上文件？","罪城暖暖 · 升级",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)throw;
-   imports=Plan(h,g,v,false,out info);Idle(h);return Install.Apply(h,Payload,imports,true);
+   imports=Plan(h,g,v,false,out info);Idle(h);return ApplyChecked(h,imports,true);
   }
  }
  static void Save(string h,string g){
@@ -176,7 +256,10 @@ class Mirror : Form {
  void LabelAt(string text,int x,int y,float size){Controls.Add(new Label{Text=text,AutoSize=true,Location=new Point(x,y),Font=new Font(Font.FontFamily,size,FontStyle.Bold)});}
  void Pick(string path,bool manual){
   string h=host.Text,g=game.Text;
-  if(Eq(Path.GetFileName(path),Path.GetFileName(Viper)))vip.Text=path;
+  if(Eq(Path.GetExtension(path),".dll")&&File.Exists(path)){
+   if(!KnownPlugin(path))throw new Exception("所选 DLL 大小或 SHA-256 不匹配，未导入。请使用“官网下载”或选择兼容版。");
+   vip.Text=path;
+  }
   else {
    string d=Dir(path);
    if(Has(d,Game)&&!Has(d,Host)){if(Has(h,Host))g=d;else Detect(path,ref h,ref g);}
@@ -188,11 +271,11 @@ class Mirror : Form {
  void Row(TextBox t,string text,int y,int kind){
   LabelAt(text,24,y+6,10);t.SetBounds(125,y+4,438,30);Controls.Add(t);
   Btn(kind==2?"选 DLL":"选 EXE",575,y,87,delegate{
-   using(var f=new OpenFileDialog{Filter=kind==2?"Everyone Is Mandy|viper_everyone_is_mandy.dll":kind==1?"游戏原件|game_scarlett_master.exe":"VODKA|vodka.exe;vodka-launcher.exe"})
+   using(var f=new OpenFileDialog{Filter=kind==2?"Everyone Is Mandy|*.dll":kind==1?"游戏原件|game_scarlett_master.exe":"VODKA|vodka.exe;vodka-launcher.exe"})
     if(f.ShowDialog()==DialogResult.OK)Pick(f.FileName,true);
   });
-  Btn(kind==2?"获取说明":"文件夹",672,y,88,delegate{
-   if(kind==2){Process.Start(new ProcessStartInfo(P(Environment.SystemDirectory,"notepad.exe"),"\""+P(Home,"使用说明.txt")+"\""){UseShellExecute=false});return;}
+  Btn(kind==2?"官网下载":"文件夹",672,y,88,delegate{
+   if(kind==2){GetOfficial();return;}
    using(var f=new FolderBrowserDialog{ShowNewFolderButton=false})if(f.ShowDialog()==DialogResult.OK)Pick(f.SelectedPath,true);
   });
  }
@@ -201,7 +284,10 @@ class Mirror : Form {
   if(op=="/undo"||op=="/install"){
    SafeRoot(h);if(MessageBox.Show((op=="/undo"?"撤销最近一次安装或升级？":"安装或升级工作台及框架？")+"\r\n\r\n"+h+"\r\n请先关闭游戏、启动器和工作台。","罪城暖暖",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK)return;
   }
-  UseWaitCursor=true;try{log.Text=Execute(op,h,g,vip.Text.Trim().Trim('"'),true);
+  UseWaitCursor=true;try{
+  bool online=op!="/undo"&&downloaded!=null&&vip.Text==OfficialLabel;
+  log.Text=online?WithCache(downloaded,path=>Execute(op,h,g,path,true)):Execute(op,h,g,vip.Text.Trim().Trim('"'),true);
+  if(online&&op=="/install"){downloaded=null;vip.Text="";}
   if(op=="/install"||op=="/open")try{Save(h,g);}catch{log.AppendText("\r\n路径未记住，下次请重新选择。");}
   }finally{UseWaitCursor=false;}
  }
@@ -213,6 +299,7 @@ class Mirror : Form {
   LabelAt("罪城暖暖工作台",78,16,18);
   LabelAt("VICE CITY    /    01   PREVIEW",520,25,10);LabelAt("将 EXE 或文件夹拖到这里，也可以分开选择运行目录和游戏目录。",25,64,10);
   Row(host,"运行目录",96,0);Row(game,"游戏目录",143,1);Row(vip,"外部插件",190,2);
+  vip.TextChanged+=delegate{if(vip.Text!=OfficialLabel)downloaded=null;};
   log.AutoSize=false;log.Multiline=true;log.ReadOnly=true;log.ScrollBars=ScrollBars.Vertical;log.BackColor=Color.White;log.BorderStyle=BorderStyle.FixedSingle;log.SetBounds(26,249,734,206);Controls.Add(log);
   var checkButton=Btn("重新检查",26,474,115,()=>Run("/check"));Btn("撤销 / 卸载",152,474,129,()=>Run("/undo"));Btn("安装 / 升级",460,474,140,()=>Run("/install"));Btn("打开工作台",611,474,149,()=>Run("/open"),true);
   ResumeLayout(true);log.Height=checkButton.Top-log.Top-checkButton.Height/2;AutoScroll=true;var area=Screen.FromControl(this).WorkingArea;Size=new Size(Math.Min(Width,area.Width-16),Math.Min(Height,area.Height-16));AllowDrop=true;DragEnter+=(s,e)=>{if(e.Data.GetDataPresent(DataFormats.FileDrop))e.Effect=DragDropEffects.Copy;};

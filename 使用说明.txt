@@ -1,4 +1,4 @@
-﻿罪城暖暖工作台    1.0.0-preview.1   |   Windows x64
+﻿罪城暖暖工作台    1.0.0-preview.2   |   Windows x64
 
 一、第一次使用
 
@@ -20,9 +20,14 @@
 
 4. 框架已随包提供。还需 MandyWave 的 Everyone Is Mandy 0.1.0 原始组件。
    官方页面 https://viper-mods.com/mods/everyone-is-mandy
-   已有兼容组件会自动识别。否则从合法取得的本地副本中找 viper_everyone_is_mandy.dll，用「选 DLL」导入。
+   已有兼容组件会自动识别。缺少插件时点「官网下载」，管理器直接从 viper-mods.com 获取并核对原版 DLL。
+   下载成功后点「安装 / 升级」。只有主动选择下载时才会联网获取插件。若离线，点「选 DLL」导入本地文件。
+   官网更新后如大小或 SHA-256 不匹配，管理器会停止导入。请勿关闭校验或强行用同名文件替换。
    已有环境的相对位置为 mods\everyone-is-mandy\viper_everyone_is_mandy.dll。管理工具只复制匹配的 DLL。
-   官网标注 LGPL-2.1-or-later，当前所链示例代码版本与目标组件不同，未能核对本构建对应源码，因此未打包该 DLL。
+   官网标注 LGPL-2.1-or-later。所链接的示例源码与目标组件版本不同，本包未附带该 DLL。许可见 Source\Native\LGPL-2.1.txt。
+   官网原版与原有汉化版的菜单语言和按键处理可能不同。管理器只自动导入校验表中的两个构建。
+   外部库独立存放。允许用户为自用修改、替换库并为调试这些修改进行逆向工程。替换后可直接从已安装目录的
+   人物工作台\VodkaStudio.exe 打开界面。插件需要兼容原运行库的接口和内部布局，其他构建未验证。
    不需要把其他加载器、整套 VIper 或配套示例复制进来。若摘要不匹配，请保留现有文件，勿靠改名跳过检查。
 
 5. 关闭该目录的游戏、启动器和工作台。点「重新检查」→「安装 / 升级」→「打开工作台」。
@@ -48,7 +53,10 @@
 路径识别与运行兼容分开判断。未知版本可定位，暂不安装。当前允许的 SHA-256
 vodka.exe                         F2B06D8BCC588EC130666E1B19244B726EBD2D172A4820AAA7F4288450E1C41D
 game_scarlett_master.exe          E95020B2FA4A721DB3DF59FDECF75621730AC559D8835252F6C3B658D5A08993
-viper_everyone_is_mandy.dll       6C773AFD0B17542A17F3A4DBDE92BD96FE7AD88EEC1B0CB2C7ADD9DD60C1E231
+viper_everyone_is_mandy.dll（官网原版，328704 字节）
+B20694FC48E4ED8D14CB02A888986C21D353CCF01E03AB414A5DEE4BE54D8408
+viper_everyone_is_mandy.dll（旧版兼容，493056 字节）
+6C773AFD0B17542A17F3A4DBDE92BD96FE7AD88EEC1B0CB2C7ADD9DD60C1E231
 
 随附 ScriptHook VI 0.1.0 runner 的加载器、核心、崩溃报告助手和 1794606036 完整表。
 核心及助手只移除了上游编译机的 PDB 目录。已有匹配的原始核心或已知 7B406037… 定制核心会保留。
@@ -59,3 +67,5 @@ ScriptHook VI 源码按 GPL-3.0-or-later 提供。GTA VI NativeDB 来自 ScriptH
 非官方项目，与游戏厂商无从属关系。不包含游戏、资产、存档、宿主、训练器、个人采集和外部 Mandy 插件。
 预览版已进行离线验证。没有在游戏里验证本次框架组合、原生效果、其他模组组合或所有系统环境。
 反馈 https://github.com/81OvO/ViceCity-NuanNuan/issues
+
+

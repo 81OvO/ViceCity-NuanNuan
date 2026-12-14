@@ -295,6 +295,9 @@ internal sealed class FacePage : UserControl
     private readonly ComboBox templates = NewSelector("换脸模板");
     private readonly Button saveTemplate = NewButton("保存为模板");
     private readonly Button deleteTemplate = NewButton("删除模板");
+    private const string ShareFilter = "罪城暖暖脸模 (*.txt)|*.txt";
+    private readonly Button exportFile = NewButton("导出另存为…");
+    private readonly Button importFile = NewButton("导入文件…");
     private readonly Button details = NewButton("编辑与详情");
     private readonly TableLayoutPanel editors = new TableLayoutPanel { Dock = DockStyle.Fill, Visible = false,
         ColumnCount = 2, RowCount = 2, Margin = Padding.Empty };
@@ -325,12 +328,14 @@ internal sealed class FacePage : UserControl
         Controls.Add(viewport);
 
         apply.Tag = "primary";
-        var choice = Card(3);
+        var choice = Card(4);
         choice.Controls.Add(Heading("换脸模板", "038、短发造型师和 Pricilla 共用 Studio。退出游戏后应用或回退，再启动游戏。"), 0, 0);
         choice.Controls.Add(Bar(templates, apply, undo, saveTemplate, deleteTemplate), 0, 1);
         validation.Margin = StudioTheme.Pad(0, 12, 0, 0);
         validation.TextAlign = ContentAlignment.MiddleLeft;
         choice.Controls.Add(validation, 0, 2);
+        choice.Controls.Add(Bar(Heading("脸模分享", "导出当前草稿和混搭妆容。导入后可保存为模板。"),
+            exportFile, importFile), 0, 3);
         layout.Controls.Add(choice, 0, 0);
 
         var record = Card(2);
@@ -415,6 +420,20 @@ internal sealed class FacePage : UserControl
         templates.SelectionChangeCommitted += delegate { LoadTemplate(); };
         saveTemplate.Click += delegate { SaveTemplate(); };
         deleteTemplate.Click += delegate { DeleteTemplate(); };
+        exportFile.Click += delegate {
+            using (var dialog = new SaveFileDialog { Title = "导出脸模另存为", Filter = ShareFilter,
+                    DefaultExt = "txt", AddExtension = true, FileName = "罪城暖暖-脸模.txt",
+                    OverwritePrompt = true, RestoreDirectory = true }) {
+                if (dialog.ShowDialog(FindForm()) == DialogResult.OK)
+                    ExportFile(dialog.FileName, File.Exists(dialog.FileName));
+            }
+        };
+        importFile.Click += delegate {
+            using (var dialog = new OpenFileDialog { Title = "导入分享的脸模", Filter = ShareFilter,
+                    CheckFileExists = true, Multiselect = false, RestoreDirectory = true }) {
+                if (dialog.ShowDialog(FindForm()) == DialogResult.OK) ImportFile(dialog.FileName);
+            }
+        };
         RefreshTemplates(null);
         ValidateInput();
     }
@@ -521,6 +540,40 @@ internal sealed class FacePage : UserControl
         LoadTemplate();
     }
 #endif
+
+    internal bool ExportFile(string path, bool overwrite)
+    {
+        if (Busy || face == null) return false;
+        return Share("导出", delegate {
+            FaceShareFile.Write(path, face, overwrite);
+            result.Text = "已导出当前脸模和妆容。把这个 .txt 文件发给对方，在换脸页点“导入文件…”即可载入。";
+        });
+    }
+
+    internal bool ImportFile(string path)
+    {
+        if (Busy) return false;
+        return Share("导入", delegate {
+            string config = FaceShareFile.Read(path).Config();
+            templates.SelectedIndex = 0;
+            FillInput(config);
+            result.Text = "脸模已载入草稿，尚未应用。可点“保存为模板”加入个人模板。";
+        });
+    }
+
+    private bool Share(string action, Action transfer)
+    {
+        try {
+            transfer();
+            return true;
+        } catch (InvalidDataException error) { result.Text = action + "失败。" + error.Message; }
+          catch (FormatException error) { result.Text = action + "失败。" + error.Message; }
+          catch (IOException error) { result.Text = action + "失败。" + error.Message; }
+          catch (UnauthorizedAccessException) { result.Text = action + "失败。没有文件访问权限，请换个位置。"; }
+          catch (ArgumentException) { result.Text = action + "失败。文件路径无效。"; }
+          catch (NotSupportedException) { result.Text = action + "失败。文件路径不受支持。"; }
+        return false;
+    }
 
     internal void SaveTemplate()
     {
@@ -637,8 +690,8 @@ internal sealed class FacePage : UserControl
     private void UpdateButtons()
     {
         var selected = templates.SelectedItem as FaceTemplate;
-        paste.Enabled = clear.Enabled = undo.Enabled = templates.Enabled = !Busy;
-        apply.Enabled = saveTemplate.Enabled = !Busy && face != null;
+        importFile.Enabled = paste.Enabled = clear.Enabled = undo.Enabled = templates.Enabled = !Busy;
+        exportFile.Enabled = apply.Enabled = saveTemplate.Enabled = !Busy && face != null;
         deleteTemplate.Enabled = !Busy && selected != null && !selected.BuiltIn;
     }
 

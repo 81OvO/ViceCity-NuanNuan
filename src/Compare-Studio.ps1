@@ -6,7 +6,7 @@ if (!$BuiltStudio) {
     $BuiltStudio = if ($UiOnly) { Join-Path $PSScriptRoot 'UI' } else { Join-Path $PSScriptRoot 'build\Studio' }
 }
 $ui = '人物工作台/VodkaStudio.exe'
-$body = '9FBB1187706A52690FE24E2E052B0AD3382CB82A8174CC3EB289DC62CD66A16B'
+$body = 'AE1E682E541B42B7F75B9AF302A9638E4EFBDDBCC5BCD9500D8908E97DADDD0B'
 
 # This desktop CSC embeds the module GUID twice. Read bytes only, never execute the compared file.
 function Get-NormalizedUiHash([string]$file) {

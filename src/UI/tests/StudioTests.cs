@@ -32,6 +32,7 @@ internal static class StudioTests
             string first = SyntheticCapture(LegacyFirst);
             string stylist = SyntheticCapture(LegacyStylist);
             VerifyImports(first, stylist);
+            VerifyFaceSharing(fixtures, first);
             VerifyMakeup(fixtures);
 #if !STUDIO_PROTECTION_ONLY
             VerifyLiveMakeup();
@@ -114,6 +115,101 @@ internal static class StudioTests
         Reject(Regex.Replace(firstReport, "^头部套件 .*?$", "散件  部件 0xA392AAD2  状态 未知  类别 0x378AD10C", RegexOptions.Multiline), "unverified part as head");
         Reject(Regex.Replace(firstReport, "(^头部套件 .*?)0x44E21C90", "${1}0x1234ABCD", RegexOptions.Multiline), "wrong kit state");
         Reject(new string('x', FaceImport.TextLimit + 1), "input size bound");
+    }
+
+    private static System.Collections.Generic.IEnumerable<Control> Descendants(Control parent)
+    {
+        foreach (Control child in parent.Controls) {
+            yield return child;
+            foreach (Control nested in Descendants(child)) yield return nested;
+        }
+    }
+
+    private static void VerifyFaceSharing(string fixtures, string capture)
+    {
+        string folder = Directory.CreateDirectory(Path.Combine(fixtures, "玩家分享 中文路径")).FullName;
+        string library = Path.Combine(folder, "个人模板.json");
+        string file = Path.Combine(folder, "另存为 我的脸模.TXT");
+        string other = Path.Combine(folder, "接收方.json");
+        var store = new FaceTemplateStore(library);
+        const string blush = "7B8D470F:E9648A99E2870F62:95E919D7";
+        const string shadow = "6572BFD8:D61ED6080CA0D512:A5C20F81";
+        string personal = Stylist.Replace("blush=" + Follow, "blush=" + blush);
+        string mixed = personal.Replace("eyeShadow=" + Follow, "eyeShadow=" + shadow)
+            .Replace("lipstick=" + Follow, "lipstick=ABBCFE26:0000000000000000:00000000");
+        store.Add("../私有名称", FaceImport.Parse(personal));
+        byte[] originalLibrary = File.ReadAllBytes(library);
+        using (var sender = new FacePage(folder, store))
+        using (var receiver = new FacePage(folder, new FaceTemplateStore(other))) {
+            var buttons = Descendants(sender).OfType<Button>().ToArray();
+            var export = buttons.Single(button => button.Text == "导出另存为…");
+            Require(!export.Enabled && buttons.Single(button => button.Text == "导入文件…").Enabled &&
+                !sender.ExportFile(file, false) && !File.Exists(file), "empty draft cannot export");
+            int index = 0;
+            foreach (FaceTemplate template in BuiltInFaceTemplates.All.Concat(store.Read())) {
+                sender.ChooseTemplateFixture(++index);
+                string expected = template.BuiltIn ? template.Config + DefaultMakeup : personal;
+                Require(export.Enabled && sender.ExportFile(file, false) &&
+                    File.ReadAllBytes(file).SequenceEqual(Encoding.UTF8.GetBytes(expected)),
+                    "export exact normalized fields, no metadata or BOM: " + template.Name);
+                receiver.ChooseTemplateFixture(1);
+                Require(receiver.ImportFile(file) && receiver.Draft.Config() == expected && receiver.Imported.Config() == expected &&
+                    receiver.ShowsFixture(sender.Draft.Model, false), "import as unselected draft: " + template.Name);
+                File.Delete(file);
+            }
+            sender.ChangeMakeup(MakeupPart.All[1], MakeupChoice.Parse(MakeupPart.All[1], shadow));
+            sender.ChangeMakeup(MakeupPart.All[2], MakeupChoice.Parse(MakeupPart.All[2], "ABBCFE26"));
+            Require(sender.Imported.Config() == personal && sender.Draft.Config() == mixed, "mixed draft differs from personal source");
+            File.WriteAllText(file, "其他玩家文档");
+            Require(!sender.ExportFile(file, true) && File.ReadAllText(file) == "其他玩家文档", "preserve unrelated text files");
+            File.WriteAllText(file, First);
+            Require(!sender.ExportFile(file, false) && File.ReadAllText(file) == First, "no unconfirmed overwrite");
+            // Allow in-place writes but deny replacement. Failure must leave all original bytes intact.
+            using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                Require(!sender.ExportFile(file, true) && File.ReadAllText(file) == First, "locked replacement preserves destination");
+            using (var old = new StreamReader(File.Open(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)))
+                Require(sender.ExportFile(file, true) && old.ReadToEnd() == First &&
+                    File.ReadAllBytes(file).SequenceEqual(Encoding.UTF8.GetBytes(mixed)), "atomic replacement publishes latest draft");
+            Require(receiver.ImportFile(file) && receiver.Draft.Config() == mixed && receiver.Imported.Config() == mixed,
+                "donor and local makeup survive sharing without sender library");
+            string wrong = file + ".exe";
+            Require(!receiver.ExportFile(wrong, false) && !File.Exists(wrong), "reject double-extension export");
+            File.Copy(file, wrong);
+            Require(!receiver.ImportFile(wrong) && !receiver.ImportFile(file + ".missing.txt"), "reject disguised or missing file");
+            File.Delete(wrong);
+            string[] fields = First.TrimEnd().Split('\n');
+            Require(fields.Length == 17, "share fixture has all fields");
+            foreach (string field in fields)
+                RejectShare(receiver, file, Encoding.UTF8.GetBytes(First.Replace(field + "\n", "")), "missing " + field.Split('=')[0]);
+            foreach (string invalid in new[] { "", LegacyFirst, capture, MainWindow.Describe(Snapshots.Capture(capture)),
+                    First + Stylist, First.Replace("hair=", "eyes="), First.Replace("state=44E21C90", "state=1234ABCD"),
+                    First.Replace("eyes=9489247F", "eyes=00000000"), mixed.Replace(shadow, "6572BFD8:D61ED6080CA0D512:00000000"),
+                    First + "path=../secret\n", First + "$(Write-Output unsafe)\n", First + "\0", First + "\t" })
+                RejectShare(receiver, file, Encoding.UTF8.GetBytes(invalid), "invalid shared input");
+            RejectShare(receiver, file, Encoding.UTF8.GetBytes(First).Concat(new byte[] { 0xC0, 0xAF }).ToArray(), "invalid UTF-8");
+            RejectShare(receiver, file, Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes(First)).ToArray(), "UTF-16");
+            RejectShare(receiver, file, Encoding.UTF8.GetBytes(First.PadRight(FaceShareFile.MaxBytes + 1)), "oversized");
+            Require(receiver.Draft.Config() == mixed && receiver.Imported.Config() == mixed, "failed imports preserve previous draft");
+            File.WriteAllText(file, First.Replace("\n", "\r\n"), new UTF8Encoding(true));
+            Require(receiver.ImportFile(file) && receiver.Draft.Config() == First, "UTF-8 BOM and Windows newlines");
+            sender.LoadSelection(Snapshots.Capture(capture));
+            Require(sender.ExportFile(file, true) && File.ReadAllBytes(file).SequenceEqual(Encoding.UTF8.GetBytes(First)),
+                "capture export excludes NPC, session, timestamp, paths and unrelated kits");
+        }
+        Require(!File.Exists(other) && originalLibrary.SequenceEqual(File.ReadAllBytes(library)) &&
+            Directory.GetFileSystemEntries(folder).Length == 2, "no implicit save, apply, backup or temporary residue");
+        File.Delete(file);
+        File.Delete(library);
+        Directory.Delete(folder);
+        Console.WriteLine("PASS face sharing: built-ins, personal, mixed draft, privacy, atomic save, strict import and recovery");
+    }
+
+    private static void RejectShare(FacePage page, string file, byte[] bytes, string test)
+    {
+        File.WriteAllBytes(file, bytes);
+        string before = page.Draft.Config();
+        Require(!page.ImportFile(file) && page.Draft.Config() == before && File.ReadAllBytes(file).SequenceEqual(bytes),
+            "reject without modifying source or draft: " + test);
     }
 
     private static void VerifyMakeup(string fixtures)
@@ -347,14 +443,6 @@ internal static class StudioTests
             engine.Write(24, now + 38006);
             client.Send(client.ReadStatus(now + 38006), LiveMakeupOperation.Restore, 0, now + 38006);
             Require(client.CancelBeforeClose() && engine.ReadInt32(48) == 4, "closing cancels only an unaccepted request");
-        }
-    }
-
-    private static System.Collections.Generic.IEnumerable<Control> Descendants(Control parent)
-    {
-        foreach (Control child in parent.Controls) {
-            yield return child;
-            foreach (Control nested in Descendants(child)) yield return nested;
         }
     }
 

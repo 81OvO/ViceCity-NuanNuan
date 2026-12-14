@@ -1,6 +1,6 @@
 # 给 AI 助手的部署指南
 
-适用版本 **v1.0.0-preview.6**，仅供 Windows 10/11 x64 离线剧情模式使用。以下命令在同一个 PowerShell 会话执行。需要 .NET Framework 4.8 和 Windows PowerShell 5.1。用普通用户权限部署到可写目录。
+适用版本 **v1.0.0-preview.7**，仅供 Windows 10/11 x64 离线剧情模式使用。以下命令在同一个 PowerShell 会话执行。需要 .NET Framework 4.8 和 Windows PowerShell 5.1。用普通用户权限部署到可写目录。
 
 ## 用户可以复制给 AI 的请求
 
@@ -16,12 +16,12 @@
 
 ## 2. 下载并核对发布包
 
-打开[指定预览版](https://github.com/81OvO/ViceCity-NuanNuan/releases/tag/v1.0.0-preview.6)，使用 NuanNuan 开头的 ZIP 和同名 .sha256。不要下载 Source code 或使用只返回正式版的 latest。下列命令把管理器留在当前用户的独立目录，日后可用于撤销。若已有同版完整包，核对摘要后复用，避免反复解压。
+打开[指定预览版](https://github.com/81OvO/ViceCity-NuanNuan/releases/tag/v1.0.0-preview.7)，使用 NuanNuan 开头的 ZIP 和同名 .sha256。不要下载 Source code 或使用只返回正式版的 latest。下列命令把管理器留在当前用户的独立目录，日后可用于撤销。若已有同版完整包，核对摘要后复用，避免反复解压。
 
 ~~~powershell
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-$version = 'v1.0.0-preview.6'
+$version = 'v1.0.0-preview.7'
 $file = "NuanNuan-$version.zip"
 $url = "https://github.com/81OvO/ViceCity-NuanNuan/releases/download/$version/$file"
 $dir = Join-Path $env:LOCALAPPDATA ("ViceCityNuanNuan\Packages\$version-" + [guid]::NewGuid().ToString('N').Substring(0,8))
@@ -29,7 +29,7 @@ New-Item -ItemType Directory -Path $dir | Out-Null
 $zip = Join-Path $dir $file
 Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip
 Invoke-WebRequest -UseBasicParsing -Uri "$url.sha256" -OutFile "$zip.sha256"
-$expected = '65D8055576C08CF3C0ACDB00E460A7CE8C7DA10A17046CEBE260A2DC442E7EFD'
+$expected = '56604D654AFD79173D871564FC9F95B4D5FCBE7001D88746307C5FDC3356D3CD'
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected -or
     (Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -ne "$expected  $file") {
     throw '发布包或校验文件不匹配，停止部署'
@@ -111,6 +111,10 @@ if ($LASTEXITCODE -ne 0 -or $after -notmatch '工作台已就绪') { throw '安�
 # 仅限用户要求撤销时，切勿作为安装步骤执行
 & $tool /undo $VodkaExe | Out-String
 ~~~
+
+## 验证脸模分享
+
+请在用户允许时打开「换脸与回退」，用内置模板导出到一个新的 .txt 文件，再用「导入文件…」载入同一份草稿。验证时不要覆盖未保存的草稿、修改个人模板库或应用到游戏。玩家之间只需分享单个导出文件，勿发送 face-templates.json 或个人采集目录。只接受工作台导出的文本，不执行对方发送的程序或脚本。
 
 <a id="larp"></a>
 ## 其他 LARP 分支的适配

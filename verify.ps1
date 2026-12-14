@@ -17,6 +17,11 @@ try{
  foreach($name in 'NuanNuan.exe','使用说明.txt','Studio/人物工作台/VodkaStudio.exe','Studio/人物版本/Studio/MandyLarpRuntime.dll','Studio/mods/MandyLarpRuntime.dll','Framework/ScriptHookVI.dll','Framework/1794606036.json','Framework/xinput1_4.dll','Framework/shvi_crash.exe','Source/ScriptHookVI/LICENSE','Source/Native/COPYING','Source/Native/runtime/source/runtime.c'){
   if(!$all.ContainsKey($name)){throw "Missing $name"}
  }
+ . "$PSScriptRoot/tools/BundleInputs.ps1"
+ $inputs=Get-BundleInputs
+ if ($all.Count -ne ($inputs.Count+2)){throw 'Unexpected ZIP entries'}
+ foreach($name in $inputs.Keys){if($all[$name] -cne $inputs[$name]){throw "Wrong or missing input $name"}}
+ if ((Get-FileHash "$PSScriptRoot/LICENSE").Hash -cne $all['Source/COPYING']){throw 'License drift'}
  # A deployment contains two private copies of one Studio build.
  $runtimeHash=$all['Studio/mods/MandyLarpRuntime.dll']
  if($runtimeHash -cne $all['Studio/人物版本/Studio/MandyLarpRuntime.dll']){throw 'Studio archive differs from active runtime'}
@@ -37,3 +42,4 @@ try{
  }finally{$reader.Dispose()}
  "Verified $file ($($zip.Entries.Count) files)"
 }finally{$zip.Dispose()}
+

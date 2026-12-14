@@ -1,11 +1,39 @@
-# 预览版维护
+# 本地优先的预览发布流程
 
-在 Windows x64 上使用 PowerShell 7。先在独立分支准备新版本，保留原有发布标签和校验文件。不要从正在使用的游戏目录直接递归打包。
+发布端使用 Windows x64、PowerShell 7、桌面 .NET Framework 4.8 和 Zig 0.15.2。普通用户不需要这些构建工具。GitHub Actions 只处理仓库提交，作者电脑上的定期检查由本地 Codex 执行。其他用户的电脑不会自动同步。
 
-1. 在干净目录准备 Studio 和 Framework。工作台程序和脚本保持相对路径，更新受影响的清单及 installer/Manifest.cs 中的 SHA-256。仅在重新核对兼容性后才更新游戏、宿主、外部插件的摘要。工作台的内部程序名和历史数据目录用于兼容旧版本。
-2. 在仓库根执行 ./installer/build.ps1、./installer/InstallTests.ps1。将生成的 NuanNuan.exe 放到分发根，附使用说明、对应原生模块与框架源码、构建材料和许可。不得带入游戏文件、外部 Mandy 插件、个人配置、日志、历史、收藏、测试输出或备份。
-3. 对每个文件写一行大写 SHA-256、两个空格及相对路径（正斜杠），保存到 SHA256SUMS.txt，自身除外。用 UTF-8 文件名压缩，根目录直接放程序，不要写入空目录项。
-4. 在 release/version.txt 递增版本号，格式为 v主.次.修订-preview.序号。将对应的 NuanNuan-版本号.zip 和同名 .zip.sha256 放在 release 下，外部校验行同样为大写 SHA-256、两个空格及文件名。更新 release/notes.md 和使用说明。
-5. 执行 ./verify.ps1，解压后独立验收路径、安装、升级、撤销、界面和隐私。提交前核对本次文件范围。提交到 main 会触发 Windows 测试、压缩包校验以及预览发布。已存在的标签不会被重写。请在 Actions 查看结果，再核对 Releases 的附件摘要。
+## 1. 检测本机变化
 
-发布流程仅在指定仓库中运行，使用当次运行的内置 GitHub 令牌。不会自动获取个人电脑上的新文件，也不会自动升级其他人的安装。
+在最近已核验版本的干净副本执行下列命令。$root 是本机运行目录，包含人物工作台和人物版本。
+
+~~~powershell
+./tools/Compare-Local.ps1 -Root $root | Where-Object Status -ne Match
+~~~
+
+脚本只读固定的 12 个程序、脚本与角色清单文件。没有输出表示一致。缺失、正在写入、目录联接、切换到其他角色、来源不明的二进制都不能直接发布。不要将整个安装目录复制到仓库。私人预设、采集、配置、日志、游戏、第三方独立插件和凭据均不属于自动同步范围。
+
+## 2. 先在本机验证
+
+1. 核对上游 main 和最近成功发布的标签，逐项合并对应源码。先在独立目录构建、测试并确认本地正式版本，保留用户数据和回退副本。只有源码改动时由维护者主动发起构建。
+2. 审核运行库和原生组件的接口与来源，必要时同步两个 DLL、roles.json、Palette.ps1。按[源码说明](src/README.md)更新 src/Release-Studio.sha256、界面规范化摘要、installer/Manifest.cs 和 src/SHA256SUMS.txt。保留源码原始编码和换行。不要从未知二进制直接生成信任清单。
+3. 只在干净副本中运行测试。打包使用上一份已校验 ZIP 中的框架和对应源码，仅提取固定清单并再次逐项核对。框架变更需单独复核来源、许可和 tools/ScriptHookVI.sha256。
+
+~~~powershell
+./src/Build-Studio.ps1 -Zig $zig -Test
+./src/Test-StudioScripts.ps1
+./installer/InstallTests.ps1
+./src/Compare-Studio.ps1 -ReleaseStudio $root
+~~~
+
+## 3. 打包与发布
+
+先递增 release/version.txt 的预览版本，更新 release/notes.md、使用说明和功能速查。$previousZip 指向已核验的上版 ZIP。
+
+~~~powershell
+./tools/New-Preview.ps1 -Root $root -BaseBundle $previousZip -BuiltStudio ./src/build/Studio
+./verify.ps1
+~~~
+
+用输出的 SHA-256 和版本更新 AI-DEPLOY.md。校验包内源码、敏感信息和许可，在全新目录实测安装、升级、撤销和工作台入口。不要提交 build、临时目录、测试输出或个人路径。保留旧版本。独立验收通过后，仅提交审核过的路径。上游发生变化时重新合并和验证，禁止强推。
+
+推送到 main 后，Windows 验证任务检查清单、构建界面和管理器、测试安装事务、肤色与换脸撤销。全部通过后发布任务才创建新的预发布标签和附件。拉取请求只验证。已经存在的标签不会重写。核对 Actions 结果、标签指向、重新下载的 ZIP 和摘要后，才更新本机成功基线。失败时保留上一版并检查原因。

@@ -2,3 +2,6 @@
 *.ico binary
 *.png binary
 *.sha256 text eol=lf
+src/** -text
+installer/** -text
+使用说明.txt -text

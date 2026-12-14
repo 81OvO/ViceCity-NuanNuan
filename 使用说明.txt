@@ -1,4 +1,4 @@
-﻿罪城暖暖工作台    1.0.0-preview.4   |   Windows x64
+罪城暖暖工作台    1.0.0-preview.5   |   Windows x64
 
 一、第一次使用
 
@@ -82,3 +82,8 @@ ScriptHook VI 源码按 GPL-3.0-or-later 提供。GTA VI NativeDB 来自 ScriptH
 非官方项目，与游戏厂商无从属关系。不包含游戏、资产、存档、宿主、训练器、个人采集和外部 Mandy 插件。
 预览版已进行离线验证。没有在游戏里验证本次框架组合、原生效果、其他模组组合或所有系统环境。
 反馈 https://github.com/81OvO/ViceCity-NuanNuan/issues
+
+四、开源和其他分支
+作者自研部分按 GNU GPL v3.0（GPL-3.0-only）开源。已有更宽授权的文件和第三方组件保留原许可。
+完整源码、图标生成代码、构建说明和测试见 Source\README.md、Source\Manager 和 Source\COPYING。
+所有基于 LARP 的分支理论上都可以适配。其他分支请让自己的 AI 按仓库 AI-DEPLOY.md 在副本上适配并验证。

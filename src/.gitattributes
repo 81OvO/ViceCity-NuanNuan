@@ -1,0 +1,3 @@
+# Preserve BOMs, line endings and exact hashes for vendored files and scripts.
+* -text
+*.ico binary

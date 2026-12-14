@@ -1,6 +1,6 @@
 # 给 AI 助手的部署指南
 
-适用版本 **v1.0.0-preview.4**，仅供 Windows 10/11 x64 离线剧情模式使用。以下命令在同一个 PowerShell 会话执行。需要 .NET Framework 4.8 和 Windows PowerShell 5.1。用普通用户权限部署到可写目录。
+适用版本 **v1.0.0-preview.5**，仅供 Windows 10/11 x64 离线剧情模式使用。以下命令在同一个 PowerShell 会话执行。需要 .NET Framework 4.8 和 Windows PowerShell 5.1。用普通用户权限部署到可写目录。
 
 ## 用户可以复制给 AI 的请求
 
@@ -15,12 +15,12 @@
 
 ## 2. 下载并核对发布包
 
-打开[指定预览版](https://github.com/81OvO/ViceCity-NuanNuan/releases/tag/v1.0.0-preview.4)，使用 NuanNuan 开头的 ZIP 和同名 .sha256。不要下载 Source code 或使用只返回正式版的 latest。下列命令把管理器留在当前用户的独立目录，日后可用于撤销。若已有同版完整包，核对摘要后复用，避免反复解压。
+打开[指定预览版](https://github.com/81OvO/ViceCity-NuanNuan/releases/tag/v1.0.0-preview.5)，使用 NuanNuan 开头的 ZIP 和同名 .sha256。不要下载 Source code 或使用只返回正式版的 latest。下列命令把管理器留在当前用户的独立目录，日后可用于撤销。若已有同版完整包，核对摘要后复用，避免反复解压。
 
 ~~~powershell
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-$version = 'v1.0.0-preview.4'
+$version = 'v1.0.0-preview.5'
 $file = "NuanNuan-$version.zip"
 $url = "https://github.com/81OvO/ViceCity-NuanNuan/releases/download/$version/$file"
 $dir = Join-Path $env:LOCALAPPDATA ("ViceCityNuanNuan\Packages\$version-" + [guid]::NewGuid().ToString('N').Substring(0,8))
@@ -28,7 +28,7 @@ New-Item -ItemType Directory -Path $dir | Out-Null
 $zip = Join-Path $dir $file
 Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip
 Invoke-WebRequest -UseBasicParsing -Uri "$url.sha256" -OutFile "$zip.sha256"
-$expected = 'AE71FF05D0C7A521C66160BFEAE6AE8243504B62DC6BB5741572652D2810EFC4'
+$expected = '35BF1199EDEC2EC177BBA17F90D8BA85B38773E53CA6E6F9DD201EE4D4BD3700'
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected -or
     (Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -ne "$expected  $file") {
     throw '发布包或校验文件不匹配，停止部署'
@@ -110,3 +110,15 @@ if ($LASTEXITCODE -ne 0 -or $after -notmatch '工作台已就绪') { throw '安�
 # 仅限用户要求撤销时，切勿作为安装步骤执行
 & $tool /undo $VodkaExe | Out-String
 ~~~
+
+<a id="larp"></a>
+## 其他 LARP 分支的适配
+
+所有基于 LARP 的分支理论上都可以适配。当前发布包仅对上述指定构建做过离线验证。使用其他分支时，请让自己的 AI 在独立源码分支和运行副本中处理。可以直接给 AI 下面的请求。
+
+> 请先核实我的 LARP 分支名称、版本、官方来源、宿主 EXE 和游戏构建。按下面的检查表评估差异，给出改动和验证记录。请保留我的原始安装与数据，缺少兼容性依据时停在评估阶段。
+
+1. 从宿主 EXE 旁的环境定位游戏源、mods、shvi 和启动配置。核实加载器、ScriptHook VI 接口、NativeDB、Everyone Is Mandy 和运行库版本。不要重命名 EXE 冒充 VODKA 或删除哈希检查。
+2. 给 installer/Mirror.cs 增加独立的分支识别和已验证构建白名单。同步检查 src/UI/Source 中的 Studio.cs、GameRead.cs 以及 src/Studio 下 Apply 和 Palette 的进程名、路径与文件占用判断。
+3. 检查 src/Native 的 reader 相邻目录定位、runtime 商店模式判断、试妆和防花妆接口。无法确认的功能保持关闭。重新构建并同步两个运行库副本、roles.json、Palette 和安装清单。
+4. 在可丢弃的目录测试分离布局、错误构建拒绝、安装、升级、撤销和界面。由用户在离线环境确认采集、试妆、换脸、发型保持和恢复。分别记录离线测试与游戏内实测范围。

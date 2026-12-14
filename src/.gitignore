@@ -1,0 +1,10 @@
+/build/
+/UI/人物工作台*/
+/UI/tests/run-*/
+/UI/tests/StudioTests.exe
+/UI/icon-source/*.png
+/UI/icon-source/*.ico
+/UI/icon-source/*.exe
+/Native/runtime/build-runs/
+/Native/*/.build-*/
+/Native/*/out/

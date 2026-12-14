@@ -23,7 +23,7 @@ $ErrorActionPreference = 'Stop'
 $version = 'v1.0.0-preview.3'
 $file = "NuanNuan-$version.zip"
 $url = "https://github.com/81OvO/ViceCity-NuanNuan/releases/download/$version/$file"
-$dir = Join-Path $env:LOCALAPPDATA ("ViceCityNuanNuanPackages$version-" + [guid]::NewGuid().ToString('N').Substring(0,8))
+$dir = Join-Path $env:LOCALAPPDATA ("ViceCityNuanNuan\Packages\$version-" + [guid]::NewGuid().ToString('N').Substring(0,8))
 New-Item -ItemType Directory -Path $dir | Out-Null
 $zip = Join-Path $dir $file
 Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip
@@ -45,7 +45,7 @@ $tool = Join-Path $kit 'NuanNuan.exe'
 ~~~powershell
 $VodkaExe = '替换为实际的 vodka.exe 完整路径'
 $GameExe = '替换为实际的 game_scarlett_master.exe 完整路径'
-$plugin = Join-Path (Split-Path -Parent $VodkaExe) 'modseveryone-is-mandyiper_everyone_is_mandy.dll'
+$plugin = Join-Path (Split-Path -Parent $VodkaExe) 'mods\everyone-is-mandy\viper_everyone_is_mandy.dll'
 $report = & $tool /check $VodkaExe $GameExe | Out-String
 $code = $LASTEXITCODE
 $report
@@ -58,7 +58,7 @@ $report
 | 工作台已就绪 | 跳到第 5 步，无需重装。 |
 | 只列出新增或导入 | 确认位置无误后执行第 4 步。 |
 | 提示缺少 Everyone Is Mandy | 按下方步骤补齐，重新检查。 |
-| 显示冲突 | 不要自动覆盖。对已知旧工作台，用图形界面「安装 / 升级」查看替换清单，获得同意后备份升级。命令行没有强制覆盖选项。 |
+| 显示冲突 | 不要自动覆盖。若目标已有较新的单独修复版（例如发型保持补丁），不要用公开版降级覆盖。对已知旧工作台，用图形界面「安装 / 升级」查看替换清单，获得同意后备份升级。命令行没有强制覆盖选项。 |
 | 已有插件摘要不符、第二套框架或未知构建 | 停止，保留原文件，使用干净的兼容环境。不要移除其他模组或绕过校验。 |
 | gameDir 不符 | 请用户在启动器中重新选择正确的游戏目录，再关闭启动器复查。 |
 | 其他错误或退出码 2 | 根据报错排查，不要继续写入。 |

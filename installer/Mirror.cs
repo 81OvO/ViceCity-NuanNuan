@@ -1,0 +1,246 @@
+using System;
+using System.IO;
+using System.Text;
+using System.Linq;
+using System.Drawing;
+using System.Windows.Forms;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Web.Script.Serialization;
+
+class Mirror : Form {
+ const string Game="game_scarlett_master.exe", Host="vodka.exe", Launcher="vodka-launcher.exe";
+ const string Viper=@"mods\everyone-is-mandy\viper_everyone_is_mandy.dll", Studio=@"人物工作台\VodkaStudio.exe";
+ const string VH="6C773AFD0B17542A17F3A4DBDE92BD96FE7AD88EEC1B0CB2C7ADD9DD60C1E231";
+ const string GH="E95020B2FA4A721DB3DF59FDECF75621730AC559D8835252F6C3B658D5A08993";
+ const string HH="F2B06D8BCC588EC130666E1B19244B726EBD2D172A4820AAA7F4288450E1C41D";
+ static string Home=AppDomain.CurrentDomain.BaseDirectory, Payload=P(Home,"Studio"), Pref=P(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"ViceCityNuanNuan\locations.txt");
+ static string P(string a,string b){return Path.Combine(a,b);}
+ static bool Eq(string a,string b){return String.Equals(a,b,StringComparison.OrdinalIgnoreCase);}
+ static bool Has(string d,string file){return !String.IsNullOrEmpty(d)&&File.Exists(P(d,file));}
+ static string Hash(string file){
+  if(!File.Exists(file))return "";
+  using(var f=File.OpenRead(Install.CheckPath(file)))using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(f)).Replace("-","");
+ }
+ static string Dir(string path){
+  if(String.IsNullOrWhiteSpace(path))return "";
+  string p=Install.CheckPath(Path.GetFullPath(path.Trim().Trim('"')));
+  if(File.Exists(p)){string n=Path.GetFileName(p);if(!Eq(n,Host)&&!Eq(n,Launcher)&&!Eq(n,Game))throw new Exception("请选择 VODKA、启动器或游戏主 EXE。");return Path.GetDirectoryName(p);}
+  if(!Directory.Exists(p))throw new Exception("目录不存在，请重新选择。");
+  return new DirectoryInfo(p).FullName.TrimEnd('\\');
+ }
+ static string Config(string d){
+  if(!Has(d,"launcher-config.json"))return "";
+  string f=Install.CheckPath(P(d,"launcher-config.json"));
+  if(new FileInfo(f).Length>1048576)throw new Exception("启动器配置过大。");
+  var o=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(File.ReadAllText(f));
+  if(o==null)throw new Exception("启动器配置无效。");
+  object v;if(!o.TryGetValue("gameDir",out v)||v==null)return "";
+  string s=(v as string);if(s==null)throw new Exception("gameDir 格式无效。");
+  if(String.IsNullOrWhiteSpace(s)) return "";
+  if(Path.IsPathRooted(s)&&(s.Length<3||s[1]!=':'))throw new Exception("gameDir 需要本地目录。");
+  string g=Install.CheckPath(Path.GetFullPath(P(d,s)));
+  return Eq(Path.GetFileName(g),Game)?Path.GetDirectoryName(g):g.TrimEnd('\\');
+ }
+ static string Linked(string d){
+  try{var g=Config(d);if(Has(g,Game))return g;}catch{}
+  if(Has(P(d,"game-input"),Game))return P(d,"game-input");
+  return "";
+ }
+ static IEnumerable<string> Near(string dir){
+  var d=new DirectoryInfo(dir);
+  for(int i=0;d!=null&&i<5;i++,d=d.Parent){
+   if(d.Parent==null)yield break;
+   yield return d.FullName;
+   yield return P(d.FullName,"VODKA");
+   if(i>1)continue;
+   string[] children;
+   try{children=Directory.EnumerateDirectories(d.FullName).Take(96).ToArray();}catch{continue;}
+   foreach(var child in children) {
+    try{if((File.GetAttributes(child)&FileAttributes.ReparsePoint)!=0)continue;}catch{continue;}
+    yield return child;
+   }
+  }
+ }
+ static void Detect(string input,ref string host,ref string game){
+  string d=Dir(input); if(d.Length<3)return;
+  if(Has(d,Host)||Has(d,Launcher)){host=d;game=Linked(d);return;}
+  bool source=Has(d,Game);
+  if(source)game=d;
+    for(var upper=Directory.GetParent(d);upper!=null&&upper.Parent!=null;upper=upper.Parent){
+   if(Has(upper.FullName,Host)&&(!source||Eq(Linked(upper.FullName),game))){host=upper.FullName;if(!source)game=Linked(host);return;}
+  }
+  var roots=Near(d).Distinct(StringComparer.OrdinalIgnoreCase).Where(x=>Has(x,Host)||Has(x,Launcher)).ToList();
+  if(source){
+   var linked=roots.Where(x=>Eq(Linked(x),d)).ToList();
+   if(linked.Count==1){host=linked[0];return;}
+   if(!String.IsNullOrEmpty(host)&&Has(host,Host))return;
+  }
+  var real=roots.Where(x=>Has(x,Host)).ToList();if(real.Count>0)roots=real;
+  var ancestor=roots.FirstOrDefault(x=>(d+"\\").StartsWith(x+"\\",StringComparison.OrdinalIgnoreCase));
+  host=ancestor??(roots.Count==1?roots[0]:"");
+  if(!source&&host!="")game=Linked(host);
+ }
+ static void SafeRoot(string h){
+  if(h.Length<=3||!Has(h,Host))throw new Exception("请选择含 vodka.exe 的独立运行目录。仅有启动器或游戏原件时，请先按说明准备 VODKA。");
+  for(var d=new DirectoryInfo(Install.CheckPath(h));d!=null;d=d.Parent)
+   if(Has(d.FullName,Game))throw new Exception("运行目录位于游戏源内。请将 VODKA 放到游戏源之外。");
+  Install.CheckPath(P(h,Host));
+ }
+ static void Writable(string path){
+  Install.CheckPath(path);
+  if(File.Exists(path)&&Install.IsHardLinked(path))throw new Exception("可写文件是硬链接，请先改用独立副本："+path);
+ }
+ static void Tree(string path){
+  Writable(path);if(!Directory.Exists(path))return;
+  foreach(var p in Directory.EnumerateFileSystemEntries(path))Tree(p);
+ }
+ static Dictionary<string,string> Plan(string h,string g,string plugin,bool open,out string info){
+  SafeRoot(h);
+  if(!Has(g,Game))throw new Exception("已定位宿主。请选择 "+Game+" 所在的游戏目录。");
+  string config=Config(h);
+  if(config!=""&&!Eq(config,g))throw new Exception("启动器 gameDir 与选择不一致或已失效。请用启动器重新指定游戏目录后再检查。");
+  if((h+"\\").StartsWith(g+"\\",StringComparison.OrdinalIgnoreCase))throw new Exception("请选择独立于游戏源的运行目录。");
+  if(Hash(P(g,Game))!=GH)throw new Exception("已识别游戏位置，但构建未知。仅支持经校验的 Xbox 1.0.2.1（1794606036）。");
+  if(Hash(P(h,Host))!=HH)throw new Exception("已识别 VODKA，当前仅适配说明中指定的 0.7.0 宿主构建。");
+  foreach(var s in new[]{@"mods\ScriptHookVI.dll",@"mods\shvi\ScriptHookVI.dll","ScriptHookVI.dll"})
+   if(Has(h,s))throw new Exception("发现第二套框架 "+s+"。请使用独立、无重复框架的运行目录。");
+  foreach(var s in new[]{"人物工作台",@"shvi\NpcTargetReader",@"shvi\crashes"}) Tree(P(h,s));
+  foreach(var s in new[]{@"shvi\shvi.log",@"mods\vodka-face.log",@"mods\pricilla-fitness.ref",@"mods\pricilla.log",@"mods\npc038.log",@"mods\stylist.log",@"mods\npc038-pricilla-tone-v1.cache",@"mods\vodka-face.cfg",@"mods\pricilla-shape.cfg",@"mods\npc038-tone.cfg",@"mods\npc038-palette.cfg"})Writable(P(h,s));
+  var imports=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+  var list=new List<string>();
+  foreach(var kv in Manifest.Files){
+   string rel=kv.Key, source=P(Home,rel);
+   if(Hash(source)!=kv.Value)throw new Exception("发布包文件缺失或校验失败，请重新解压："+rel);
+   bool fw=rel.StartsWith("Framework\\");string name=Path.GetFileName(rel);
+   string dst=fw?(name=="xinput1_4.dll"?name:(name.EndsWith(".json")?@"shvi\natives\":@"shvi\")+name):rel.Substring(7);
+   var current=Hash(P(h,dst));
+   if(current==kv.Value){if(!fw&&Install.IsHardLinked(P(h,dst)))throw new Exception("工作台文件为硬链接，请改用独立副本："+dst);continue;}
+   if(fw){
+    if(name=="ScriptHookVI.dll"&&(current=="7B406037F8FCCE51ABD157F368A77D787E9A59B0712E242239A9BDCD9EBB40F1"||current=="C3E5287B909B6121C92B167FDB766707A9022A403A333505E02E48EF3191F7B4"))continue;
+    if(name=="shvi_crash.exe"&&current=="FF261745992BD7EF9FEAF588A8AD3B0E2E1DB981F5847E69B1DA8186CBB53184")continue;
+    if(current!="")throw new Exception("框架同名文件版本不同，请保留原环境并另选干净目录："+dst);
+    imports.Add(dst,source);
+   }
+   list.Add((current==""?"新增  ":"冲突  ")+dst);
+  }
+  CheckPackage(Payload);
+  var vip=Hash(P(h,Viper));
+  if(vip!=VH){
+   if(vip!="")throw new Exception("已有 Everyone Is Mandy 的校验值不匹配，请另选干净环境。");
+   if(plugin==""||Hash(plugin)!=VH)throw new Exception("宿主与游戏构建匹配。请导入 MandyWave 的 Everyone Is Mandy 0.1.0 原始 DLL（6C773AFD…）。获取方式见说明。");
+   imports.Add(Viper,plugin);list.Add("导入  "+Viper);
+  }
+  info="已匹配  VODKA 0.7.0  /  Xbox 1.0.2.1  /  ScriptHook VI\r\n"+(list.Count==0?"工作台已就绪，可以打开。":"待安装或修复 "+list.Count+" 项\r\n"+String.Join("\r\n",list));
+  if(open&&list.Count!=0)throw new Exception(info);return imports;
+ }
+ static void CheckPackage(string d){
+  Install.CheckPath(d);
+  foreach(var f in Directory.EnumerateFileSystemEntries(d)){
+   Install.CheckPath(f);if(Directory.Exists(f))CheckPackage(f);
+   else if(!Manifest.Files.ContainsKey(f.Substring(Home.Length)))throw new Exception("安装载荷中有额外文件："+f);
+  }
+ }
+ static void Idle(string h){
+  foreach(string name in new[]{"vodka","vodka-launcher","VodkaStudio"})
+   foreach(var proc in Process.GetProcessesByName(name))using(proc){
+    string path;
+    try{path=proc.MainModule.FileName;}catch(InvalidOperationException){continue;}
+    if(Eq(path,P(h,name=="VodkaStudio"?Studio:name+".exe")))throw new Exception("请先关闭此目录正在使用的 "+name+"，再安装或撤销。");
+   }
+ }
+ static string Execute(string op,string h,string g,string v,bool gui){
+  if(op=="/undo"){SafeRoot(h);Idle(h);return Install.Undo(h);}
+  string info;var imports=Plan(h,g,v,op=="/open",out info);
+  if(op=="/check")return info;
+  if(op=="/open"){var exe=P(h,Studio);Process.Start(new ProcessStartInfo(exe){UseShellExecute=true,WorkingDirectory=Path.GetDirectoryName(exe)});return "已打开罪城暖暖人物工作台。";}
+  if(op!="/install")throw new Exception("未知命令。");
+  Idle(h);try{return Install.Apply(h,Payload,imports,false);}
+  catch(Install.Conflict e){
+   if(!gui||MessageBox.Show(e.Message+"\r\n\r\n备份并替换以上文件？","罪城暖暖 · 升级",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)throw;
+   imports=Plan(h,g,v,false,out info);Idle(h);return Install.Apply(h,Payload,imports,true);
+  }
+ }
+ static void Save(string h,string g){
+  Install.CheckPath(Pref);Directory.CreateDirectory(Path.GetDirectoryName(Pref));
+  string tmp=Pref+Guid.NewGuid().ToString("N");File.WriteAllLines(tmp,new[]{h,g});
+  if(File.Exists(Pref))File.Replace(tmp,Pref,null);else File.Move(tmp,Pref);
+ }
+ TextBox host=new TextBox(),game=new TextBox(),vip=new TextBox(),log=new TextBox();
+ Button Btn(string label,int x,int y,int w,Action action,bool primary=false){
+  var b=new Button{Text=label,Location=new Point(x,y),Size=new Size(w,36),BackColor=primary?Color.FromArgb(146,47,136):Color.White,ForeColor=primary?Color.White:ForeColor,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand};
+  b.FlatAppearance.BorderColor=primary?b.BackColor:Color.FromArgb(225,190,222);b.Click+=delegate{Try(action);};Controls.Add(b);return b;
+ }
+ void Try(Action a){try{a();}catch(Exception e){log.ForeColor=Color.FromArgb(160,52,32);log.Text=e.Message;}}
+ void LabelAt(string text,int x,int y,float size){Controls.Add(new Label{Text=text,AutoSize=true,Location=new Point(x,y),Font=new Font(Font.FontFamily,size,FontStyle.Bold)});}
+ void Pick(string path,bool manual){
+  string h=host.Text,g=game.Text;
+  if(Eq(Path.GetFileName(path),Path.GetFileName(Viper)))vip.Text=path;
+  else {
+   string d=Dir(path);
+   if(Has(d,Game)&&!Has(d,Host)){if(Has(h,Host))g=d;else Detect(path,ref h,ref g);}
+   else {Detect(path,ref h,ref g);if(g==""&&manual)g=game.Text;}
+   host.Text=h;game.Text=g;
+  }
+  Run("/check");
+ }
+ void Row(TextBox t,string text,int y,int kind){
+  LabelAt(text,24,y+6,10);t.SetBounds(125,y+4,438,30);Controls.Add(t);
+  Btn(kind==2?"选 DLL":"选 EXE",575,y,87,delegate{
+   using(var f=new OpenFileDialog{Filter=kind==2?"Everyone Is Mandy|viper_everyone_is_mandy.dll":kind==1?"游戏原件|game_scarlett_master.exe":"VODKA|vodka.exe;vodka-launcher.exe"})
+    if(f.ShowDialog()==DialogResult.OK)Pick(f.FileName,true);
+  });
+  Btn(kind==2?"获取说明":"文件夹",672,y,88,delegate{
+   if(kind==2){Process.Start(new ProcessStartInfo(P(Environment.SystemDirectory,"notepad.exe"),"\""+P(Home,"使用说明.txt")+"\""){UseShellExecute=false});return;}
+   using(var f=new FolderBrowserDialog{ShowNewFolderButton=false})if(f.ShowDialog()==DialogResult.OK)Pick(f.SelectedPath,true);
+  });
+ }
+ void Run(string op){
+  log.ForeColor=ForeColor;string h=Dir(host.Text),g=op=="/undo"?"":Dir(game.Text);if(op!="/undo"&&g=="")g=Linked(h);
+  if(op=="/undo"||op=="/install"){
+   SafeRoot(h);if(MessageBox.Show((op=="/undo"?"撤销最近一次安装或升级？":"安装或升级工作台及框架？")+"\r\n\r\n"+h+"\r\n请先关闭游戏、启动器和工作台。","罪城暖暖",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK)return;
+  }
+  UseWaitCursor=true;try{log.Text=Execute(op,h,g,vip.Text.Trim().Trim('"'),true);
+  if(op=="/install"||op=="/open")try{Save(h,g);}catch{log.AppendText("\r\n路径未记住，下次请重新选择。");}
+  }finally{UseWaitCursor=false;}
+ }
+ Mirror(string[] args){SuspendLayout();
+  Font=new Font("Microsoft YaHei UI",10);AutoScaleMode=AutoScaleMode.Dpi;AutoScaleDimensions=new SizeF(96,96);
+  Text="罪城暖暖工作台  ·  安装与管理";Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);ClientSize=new Size(786,534);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
+  BackColor=Color.FromArgb(255,245,251);ForeColor=Color.FromArgb(67,33,77);
+    var badge=new PictureBox{SizeMode=PictureBoxSizeMode.Zoom,Image=new Icon(Icon,48,48).ToBitmap()};badge.SetBounds(24,11,46,46);Controls.Add(badge);
+  LabelAt("罪城暖暖工作台",78,16,18);
+  LabelAt("VICE CITY    /    01   PREVIEW",520,25,10);LabelAt("将 EXE 或文件夹拖到这里，也可以分开选择运行目录和游戏目录。",25,64,10);
+  Row(host,"运行目录",96,0);Row(game,"游戏目录",143,1);Row(vip,"外部插件",190,2);
+  log.AutoSize=false;log.Multiline=true;log.ReadOnly=true;log.ScrollBars=ScrollBars.Vertical;log.BackColor=Color.White;log.BorderStyle=BorderStyle.FixedSingle;log.SetBounds(26,249,734,206);Controls.Add(log);
+  var checkButton=Btn("重新检查",26,474,115,()=>Run("/check"));Btn("撤销 / 卸载",152,474,129,()=>Run("/undo"));Btn("安装 / 升级",460,474,140,()=>Run("/install"));Btn("打开工作台",611,474,149,()=>Run("/open"),true);
+  ResumeLayout(true);log.Height=checkButton.Top-log.Top-checkButton.Height/2;AutoScroll=true;var area=Screen.FromControl(this).WorkingArea;Size=new Size(Math.Min(Width,area.Width-16),Math.Min(Height,area.Height-16));AllowDrop=true;DragEnter+=(s,e)=>{if(e.Data.GetDataPresent(DataFormats.FileDrop))e.Effect=DragDropEffects.Copy;};
+  DragDrop+=(s,e)=>Try(()=>{foreach(string p in (string[])e.Data.GetData(DataFormats.FileDrop))Try(()=>Pick(p,true));});
+  Shown+=delegate{Try(()=>{
+   string h="",g="";
+   Detect(args.Length>0?args[0]:Home,ref h,ref g);
+   if((h==""||g=="")&&File.Exists(Pref)&&new FileInfo(Pref).Length<4096){
+    var lines=File.ReadAllLines(Install.CheckPath(Pref));if(lines.Length==2&&(h==""||Eq(h,lines[0]))&&Has(lines[0],Host)){h=lines[0];if(g=="")g=Linked(h);if(g==""&&Has(lines[1],Game))g=lines[1];}
+   }
+   host.Text=h;game.Text=g;Run("/check");
+  });};
+ }
+ [STAThread]static int Main(string[] args){
+  if(args.Length>0&&args[0].StartsWith("/")){
+   try{
+    Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true});string h="",g="";Detect(args.Length>1?args[1]:Home,ref h,ref g);
+    if(args.Length>2&&args[2]!="-")g=Dir(args[2]);
+    Console.WriteLine("VODKA="+h+"\r\nGame="+g);
+    Console.WriteLine(Execute(args[0],h,g,args.Length>3?args[3]:"",false));return 0;
+   }catch(Exception e){Console.WriteLine(e.Message);return 2;}
+  }
+  Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);Application.Run(new Mirror(args));return 0;
+ }
+}
+
+
+
+
+
+

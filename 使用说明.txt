@@ -1,0 +1,61 @@
+﻿罪城暖暖工作台    1.0.0-preview.1   |   Windows x64
+
+一、第一次使用
+
+1. 先准备好独立可用的 VODKA 0.7.0 和自己合法持有的 Xbox 1.0.2.1 游戏。只用于离线剧情模式。
+   如果只有 game_scarlett_master.exe，请到 VODKA 项目页获取对应版本的 vodka-win64.zip。
+   https://git.gtahub.st/skuza/vodka
+   核对上游 SHA256SUMS，解压到游戏源以外的可写目录。在启动器中设置游戏目录，并通过 Runtimes 准备所需组件。
+   游戏 EXE 只用于定位和校验。它不能单独充当 Windows 宿主。本工具不会启动游戏、启动器或改写其设置。
+
+2. 完整解压此发布包到独立的可写短路径，双击 NuanNuan.exe。可放在 VODKA 下的子文件夹，勿覆盖原有文件。
+   不要直接启动压缩包内 Studio 子目录中的程序。请保留管理工具供升级和撤销使用。
+   支持 Windows 10/11 x64、.NET Framework 4.8 和 Windows PowerShell 5.1。无需管理员权限。
+   下载后先核对压缩包 SHA-256。此预览版未做代码签名，若受组织策略限制，请遵循设备管理要求。
+
+3. 拖入 vodka.exe、vodka-launcher.exe、game_scarlett_master.exe 或对应的文件夹。
+   自动检查附近目录、game-input 和 launcher-config.json 的 gameDir。分开放置或出现多个候选时分别指定两行路径。
+   若配置已过期，请先在 VODKA 启动器里重选游戏目录。相对 gameDir 以启动器目录为准。路径可有中文和空格。
+   启动器和游戏原件都不能代替 vodka.exe。若只有原目录，请另选独立运行目录。不要选网络位置或目录联接。
+
+4. 框架已随包提供。还需 MandyWave 的 Everyone Is Mandy 0.1.0 原始组件。
+   官方页面 https://viper-mods.com/mods/everyone-is-mandy
+   已有兼容组件会自动识别。否则从合法取得的本地副本中找 viper_everyone_is_mandy.dll，用「选 DLL」导入。
+   已有环境的相对位置为 mods\everyone-is-mandy\viper_everyone_is_mandy.dll。管理工具只复制匹配的 DLL。
+   官网标注 LGPL-2.1-or-later，当前所链示例代码版本与目标组件不同，未能核对本构建对应源码，因此未打包该 DLL。
+   不需要把其他加载器、整套 VIper 或配套示例复制进来。若摘要不匹配，请保留现有文件，勿靠改名跳过检查。
+
+5. 关闭该目录的游戏、启动器和工作台。点「重新检查」→「安装 / 升级」→「打开工作台」。
+   首装默认不启用换脸。退出游戏后选 038、短发造型师或 Pricilla 等内置模板并应用。再按需要调整肤色和体型。
+   用自己的启动器进入游戏。先按住 Z 再按鼠标右键采集，单按右键不会触发。可在工作台实时试妆、收藏、抓妆和开启防花妆。
+   面部应用或撤回前请退出游戏。请在离线模式下使用并自行保管存档。
+
+二、升级、移动、卸载
+
+新版解压到新文件夹，选原运行目录安装。相同文件跳过，工作台异版文件经确认后备份替换。
+不要同时启用 mods 下另一套 ScriptHookVI。框架或外部插件版本不匹配时会停止，请换用独立干净的兼容环境。
+请勿删改运行目录下的 .jinghui-backups。点「撤销 / 卸载」每次撤销一轮，直到没有更早记录。
+只恢复本工具改动的文件内容，原有硬链接不重建。被其他软件改过的文件须先另存并移走。写入异常会尝试回滚。
+如中途断电，保留备份目录，关闭相关程序后先重试撤销并核对提示。不要手动合并多套备份。
+整个运行目录可移动或改名，请保留内部结构。移动后先核对启动器游戏目录，再拖入新的 EXE。
+工作台和管理工具使用当前账户的本地应用数据目录。管理工具只在成功安装或打开后记住两处位置。
+卸载会保留收藏、采集、配置、撤回记录和个人预设。管理工具路径记录位于 %LOCALAPPDATA%\ViceCityNuanNuan\locations.txt。
+自定义模板与体型预设沿用 %LOCALAPPDATA% 下的 VodkaStudio 和 PricillaShape，多个实例共用该账户的数据。
+便携包本身不含上述数据。请只转发原发布 ZIP，不要将自己安装后的目录打包给其他人。
+
+三、构建与许可
+
+路径识别与运行兼容分开判断。未知版本可定位，暂不安装。当前允许的 SHA-256
+vodka.exe                         F2B06D8BCC588EC130666E1B19244B726EBD2D172A4820AAA7F4288450E1C41D
+game_scarlett_master.exe          E95020B2FA4A721DB3DF59FDECF75621730AC559D8835252F6C3B658D5A08993
+viper_everyone_is_mandy.dll       6C773AFD0B17542A17F3A4DBDE92BD96FE7AD88EEC1B0CB2C7ADD9DD60C1E231
+
+随附 ScriptHook VI 0.1.0 runner 的加载器、核心、崩溃报告助手和 1794606036 完整表。
+核心及助手只移除了上游编译机的 PDB 目录。已有匹配的原始核心或已知 7B406037… 定制核心会保留。
+已安装的第三方插件不由本工具管理。框架切换时请留意与其他模组的兼容性。
+上游 https://github.com/modpapi/scripthook-vi/releases/tag/v0.1.0
+ScriptHook VI 源码按 GPL-3.0-or-later 提供。GTA VI NativeDB 来自 ScriptHook VI 贡献者，按 CC BY 4.0 使用，数据仅改文件名。
+原生模块、框架源码、构建说明及第三方许可见 Source\Native 和 Source\ScriptHookVI。再次分发请保留对应源码和许可。
+非官方项目，与游戏厂商无从属关系。不包含游戏、资产、存档、宿主、训练器、个人采集和外部 Mandy 插件。
+预览版已进行离线验证。没有在游戏里验证本次框架组合、原生效果、其他模组组合或所有系统环境。
+反馈 https://github.com/81OvO/ViceCity-NuanNuan/issues

@@ -1,9 +1,9 @@
-罪城暖暖工作台    v1.0.0-preview.9   |   Windows x64
+罪城暖暖工作台    v1.0.0-preview.10   |   Windows x64
 
 GitHub 仓库  https://github.com/81OvO/ViceCity-NuanNuan
 下载发布包  https://github.com/81OvO/ViceCity-NuanNuan/releases
 
-本版新增体型保持，继续包含发型保持。无需另装这两项补丁。旧版升级请看第二节，快捷键见《功能速查.md》。
+本版将 Windows Runner 框架更新到官方 ScriptHook VI 0.7.0，继续提供 preview.9 工作台、体型保持和发型保持。旧版升级请看第二节，快捷键见《功能速查.md》。
 
 一、第一次使用
 
@@ -24,7 +24,7 @@ GitHub 仓库  https://github.com/81OvO/ViceCity-NuanNuan
    若配置已过期，请先在 VODKA 启动器里重选游戏目录。相对 gameDir 以启动器目录为准。路径可有中文和空格。
    启动器和游戏原件都不能代替 vodka.exe。若只有原目录，请另选独立运行目录。不要选网络位置或目录联接。
 
-4. 框架已随包提供。还需 MandyWave 的 Everyone Is Mandy 0.1.0 原始组件。
+4. ScriptHook VI 0.7.0 已随包提供。还需 MandyWave 的 Everyone Is Mandy 0.1.0 原始组件。
    官方页面 https://viper-mods.com/mods/everyone-is-mandy
    已有兼容组件会自动识别。缺少插件时点「官网下载」，管理器直接从 viper-mods.com 获取并核对原版 DLL。
    下载成功后点「安装 / 升级」。只有主动选择下载时才会联网获取插件。若离线，点「选 DLL」导入本地文件。
@@ -74,8 +74,10 @@ GitHub 仓库  https://github.com/81OvO/ViceCity-NuanNuan
 升级前先退出游戏。如有未完成的换脸或肤色操作，管理器会阻止安装和撤销。请用当前版本完成恢复，勿删除记录。
 退出启动器和工作台。将新版完整解压到新文件夹，运行新版 NuanNuan.exe，选原运行目录，点「安装 / 升级」。
 相同文件会跳过。从标准版 preview.8 升级时，核对两份 MandyLarpRuntime.dll、roles.json、Apply.ps1 和 Palette.ps1，确认后备份替换。
+从标准版 preview.9 升级时，管理器仅列出框架中需要更新的文件。完整匹配的 0.7.0 Runner 会跳过；已知官方 Runner 和本项目旧版框架须经确认才会备份替换。若已装的 0.7.0 使用上游默认短表或已知的上游完整表，管理器会列出完整表的替换供确认。
+若检查到 7B406037… 定制核心，管理器会提示官方核心不含内嵌的 HotCofVIe 菜单。可取消升级，也可确认升级后通过「撤销 / 卸载」恢复定制核心。
 已完成的换脸和调色记录可保留。对于 preview.1 至 preview.8 的 Studio 记录，仅当记录有效、运行库匹配且当前配置仍与记录一致时，才能在新版撤销。
-如需撤销本版新保存的换脸或调色，请先在本版工作台点「回退上次应用」或「撤销上次调色」，再退出工作台回退版本。旧版无法识别新记录。
+preview.9 与 preview.10 使用相同的工作台和撤销记录格式。若要回退到 preview.8 或更早版本，请先在当前工作台处理需要撤销的换脸或调色，再退出工作台回退版本。
 不要同时启用 mods 下另一套 ScriptHookVI。框架或外部插件版本不匹配时会停止，请换用独立干净的兼容环境。
 请勿删改运行目录下的 .jinghui-backups。点「撤销 / 卸载」每次撤销一轮，直到没有更早记录。
 只恢复本工具改动的文件内容，原有硬链接不重建。被其他软件改过的文件须先另存并移走。写入异常会尝试回滚。
@@ -96,14 +98,14 @@ B20694FC48E4ED8D14CB02A888986C21D353CCF01E03AB414A5DEE4BE54D8408
 viper_everyone_is_mandy.dll（旧版兼容，493056 字节）
 6C773AFD0B17542A17F3A4DBDE92BD96FE7AD88EEC1B0CB2C7ADD9DD60C1E231
 
-随附 ScriptHook VI 0.1.0 runner 的加载器、核心、崩溃报告助手和 1794606036 完整表。
-核心及助手只移除了上游编译机的 PDB 目录。已有匹配的原始核心或已知 7B406037… 定制核心会保留。
+随附官方 ScriptHook VI 0.7.0 Runner 的加载器、核心和崩溃报告助手，均为上游原始文件。
+仍使用 preview.9 中逐字节相同的 1794606036 完整表（6829 项）。
 已安装的第三方插件不由本工具管理。框架切换时请留意与其他模组的兼容性。
-上游 https://github.com/modpapi/scripthook-vi/releases/tag/v0.1.0
+上游 https://github.com/modpapi/scripthook-vi/releases/tag/v0.7.0
 ScriptHook VI 源码按 GPL-3.0-or-later 提供。GTA VI NativeDB 来自 ScriptHook VI 贡献者，按 CC BY 4.0 使用，数据仅改文件名。
 原生模块、框架源码、构建说明及第三方许可见 Source\Native 和 Source\ScriptHookVI。再次分发请保留对应源码和许可。
 非官方项目，与游戏厂商无从属关系。不包含游戏、资产、存档、宿主、训练器、个人采集和外部 Mandy 插件。
-预览版已进行离线验证。没有在游戏里验证本次框架组合、原生效果、其他模组组合或所有系统环境。
+新版框架已在一套 Windows VODKA Runner 环境中实测。其他系统、模组组合及具体剧情场景仍需分别验证。
 反馈 https://github.com/81OvO/ViceCity-NuanNuan/issues
 
 四、开源和其他分支

@@ -224,13 +224,12 @@ class Mirror : Form {
    bool fw=rel.StartsWith("Framework\\");string name=Path.GetFileName(rel);
    string dst=fw?(name=="xinput1_4.dll"?name:(name.EndsWith(".json")?@"shvi\natives\":@"shvi\")+name):rel.Substring(7);
    var current=Hash(P(h,dst));
-   if(current==kv.Value){if(!fw&&Install.IsHardLinked(P(h,dst)))throw new Exception("工作台文件为硬链接，请改用独立副本："+dst);continue;}
    if(fw){
-    if(name=="ScriptHookVI.dll"&&(current=="7B406037F8FCCE51ABD157F368A77D787E9A59B0712E242239A9BDCD9EBB40F1"||current=="C3E5287B909B6121C92B167FDB766707A9022A403A333505E02E48EF3191F7B4"))continue;
-    if(name=="shvi_crash.exe"&&current=="FF261745992BD7EF9FEAF588A8AD3B0E2E1DB981F5847E69B1DA8186CBB53184")continue;
-    if(current!="")throw new Exception("框架同名文件版本不同，请保留原环境并另选干净目录："+dst);
+    Manifest.CheckFramework(dst,current,kv.Value,true);
     imports.Add(dst,source);
    }
+   if(current==kv.Value){if(!fw&&Install.IsHardLinked(P(h,dst)))throw new Exception("工作台文件为硬链接，请改用独立副本："+dst);continue;}
+   if(current==Manifest.LegacyMenuCore && fw){list.Add("需确认  "+dst+"\r\n"+Manifest.LegacyMenuNotice);continue;}
    list.Add((current==""?"新增  ":"冲突  ")+dst);
   }
   CheckPackage(Payload);
@@ -241,7 +240,7 @@ class Mirror : Form {
    imports.Add(Viper,plugin);list.Add("导入  "+Viper);
   }
   pending=list.Count;
-  info="已匹配  VODKA 0.7.0  /  Xbox 1.0.2.1  /  ScriptHook VI\r\n"+(pending==0?"工作台已就绪，可以打开。":"待安装或修复 "+pending+" 项\r\n"+String.Join("\r\n",list));
+  info="已匹配  VODKA 0.7.0  /  Xbox 1.0.2.1  /  目标框架 ScriptHook VI 0.7.0\r\n"+(pending==0?"工作台已就绪，可以打开。":"待安装或修复 "+pending+" 项\r\n"+String.Join("\r\n",list));
   if(open&&list.Count!=0)throw new Exception(info);return imports;
  }
  static void CheckPackage(string d){
@@ -266,13 +265,14 @@ class Mirror : Form {
     throw new IOException("检测到尚未完成的换脸或肤色操作："+file+"。请先用当前版本完成恢复，勿删除记录。");
   }
  }
- static string ApplyChecked(string h,Dictionary<string,string> imports,bool replace){
+ static string ApplyChecked(string h,Dictionary<string,string> imports,bool replace,bool allowLegacyMenu=false){
   string path;
-  CheckPendingEdits(h);if(!imports.TryGetValue(Viper,out path))return Install.Apply(h,Payload,imports,replace);
+  Action<string,string,string> validate=(dest,before,after)=>Manifest.CheckFramework(dest,before,after,!replace||allowLegacyMenu);
+  CheckPendingEdits(h);if(!imports.TryGetValue(Viper,out path))return Install.Apply(h,Payload,imports,replace,validate);
   using(File.OpenRead(Install.CheckPath(path))){
    if(!KnownPlugin(path))throw new Exception("插件已发生变化，未导入。");
    if(File.Exists(Install.CheckPath(P(h,Viper))))throw new Exception("目标已有插件，未覆盖。请重新检查。");
-   return Install.Apply(h,Payload,imports,replace);
+   return Install.Apply(h,Payload,imports,replace,validate);
   }
  }
  static string Execute(string op,string h,string g,string v,bool gui,out int pending){
@@ -284,8 +284,10 @@ class Mirror : Form {
   if(op!="/install")throw new Exception("未知命令。");
   Idle(h);try{return ApplyChecked(h,imports,false);}
   catch(Install.Conflict e){
-   if(!gui||MessageBox.Show(e.Message+"\r\n\r\n备份并替换以上文件？","罪城暖暖 · 升级",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)throw;
-   imports=Plan(h,g,v,false,out info,out pending);Idle(h);return ApplyChecked(h,imports,true);
+   bool legacyMenu=gui&&Hash(P(h,Manifest.CorePath))==Manifest.LegacyMenuCore;
+   string notice=legacyMenu?"\r\n\r\n"+Manifest.LegacyMenuNotice:"";
+   if(!gui||MessageBox.Show(e.Message+notice+"\r\n\r\n备份并替换以上文件？","罪城暖暖 · 升级",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)throw;
+   imports=Plan(h,g,v,false,out info,out pending);Idle(h);return ApplyChecked(h,imports,true,legacyMenu);
   }
  }
  static void Save(string h,string g){

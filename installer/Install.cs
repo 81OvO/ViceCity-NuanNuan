@@ -380,7 +380,8 @@ public static class Install
         return "已处理上次中断的操作。\r\n";
     }
 
-    public static string Apply(string root, string payload, Dictionary<string,string> imports, bool replace)
+    public static string Apply(string root, string payload, Dictionary<string,string> imports, bool replace,
+        Action<string,string,string> validate = null)
     {
         root = CheckPath(root);
         payload = CheckPath(payload);
@@ -402,6 +403,7 @@ public static class Install
                 string path = Target(root,item.Key);
                 string before = Hash(path), after = Hash(item.Value);
                 if (after==Missing) throw new IOException("找不到安装来源：" + item.Key);
+                if (validate != null) validate(item.Key, before == Missing ? "" : before, after);
                 if (before==after) continue;
                 if (before!=Missing)
                 {

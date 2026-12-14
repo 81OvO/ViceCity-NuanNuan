@@ -2,7 +2,7 @@
 
 [GitHub 仓库](https://github.com/81OvO/ViceCity-NuanNuan) · [下载发布包](https://github.com/81OvO/ViceCity-NuanNuan/releases)
 
-本目录随 v1.0.0-preview.9 分发，供查阅、修改和重新编译。使用工作台无需安装编译器，也无需把本目录复制到游戏或运行环境中。请随二进制分发包保留对应源代码和许可。
+本目录随 v1.0.0-preview.10 分发，供查阅、修改和重新编译。使用工作台无需安装编译器，也无需把本目录复制到游戏或运行环境中。请随二进制分发包保留对应源代码和许可。
 
 ## 构建
 

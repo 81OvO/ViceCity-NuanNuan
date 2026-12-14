@@ -2,7 +2,7 @@
 
 [GitHub 仓库](https://github.com/81OvO/ViceCity-NuanNuan) · [下载发布包](https://github.com/81OvO/ViceCity-NuanNuan/releases)
 
-这里提供 v1.0.0-preview.9 的工作台、支持体型与发型保持的运行库、三个插件、图标绘制程序和离线测试。安装和识别运行目录的代码见 [仓库 installer](https://github.com/81OvO/ViceCity-NuanNuan/tree/main/installer) 或解压后的 Source/Manager。开发者可在没有游戏、VODKA 或个人存档的电脑上构建并测试。
+这里提供 v1.0.0-preview.10 随包分发的工作台、支持体型与发型保持的运行库、三个插件、图标绘制程序和离线测试。安装和识别运行目录的代码见 [仓库 installer](https://github.com/81OvO/ViceCity-NuanNuan/tree/main/installer) 或解压后的 Source/Manager。开发者可在没有游戏、VODKA 或个人存档的电脑上构建并测试。
 
 ## 快速验证界面
 
@@ -33,11 +33,11 @@
 | Native/reader、Native/makeup、Native/guard | 目标采集、实时试妆及防花妆插件 |
 | Native/sdk | 编译相关插件需要的 ScriptHook VI 接口头 |
 
-build\Studio 仅包含工作台组件。运行时还需要适配的 VODKA 宿主、相应游戏构建、ScriptHook VI 和独立的 Everyone Is Mandy 组件。框架及对应源码的分发说明见[项目首页](https://github.com/81OvO/ViceCity-NuanNuan)和发布包。不要把构建产物直接写进游戏原件目录。离线测试通过不能保证特定游戏场景的实际呈现。
+build\Studio 仅包含工作台组件。运行时还需要适配的 VODKA 宿主、相应游戏构建、ScriptHook VI 0.7.0 Windows Runner 和独立的 Everyone Is Mandy 组件。框架及对应源码的分发说明见[项目首页](https://github.com/81OvO/ViceCity-NuanNuan)和发布包。不要把构建产物直接写进游戏原件目录。离线测试通过不能保证特定游戏场景的实际呈现。
 
 ## 与发布版核对
 
-Release-Studio.sha256 列出 v1.0.0-preview.9 压缩包中 Studio 目录的原始 SHA-256。若已解压该版本，可另指定它的 Studio 目录，例如在当前目录下将包解压至 release 后执行：
+Release-Studio.sha256 列出 preview.9 与 preview.10 压缩包中 Studio 目录的原始 SHA-256，两个版本的该目录字节相同。可指定任一版本解压后的 Studio 目录进行核对，例如在当前目录下将包解压至 release 后执行：
 
     .\Compare-Studio.ps1 -ReleaseStudio .\release\Studio
 

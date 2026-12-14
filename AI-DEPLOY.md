@@ -2,9 +2,9 @@
 
 [GitHub 仓库](https://github.com/81OvO/ViceCity-NuanNuan) · [下载发布包](https://github.com/81OvO/ViceCity-NuanNuan/releases)
 
-适用版本 **v1.0.0-preview.9**，仅供 Windows 10/11 x64 离线剧情模式使用。以下命令在同一个 PowerShell 会话执行。需要 .NET Framework 4.8 和 Windows PowerShell 5.1。用普通用户权限部署到可写目录。
+适用版本 **v1.0.0-preview.10**，仅供 Windows 10/11 x64 离线剧情模式使用。以下命令在同一个 PowerShell 会话执行。需要 .NET Framework 4.8 和 Windows PowerShell 5.1。用普通用户权限部署到可写目录。
 
-本版新增体型保持，继续包含发型保持。无需另装这两项补丁。用户只需要快捷键时，提供[功能速查](功能速查.md)即可。
+本版将 Windows Runner 框架更新至官方 ScriptHook VI 0.7.0。体型和发型保持继续随工作台提供。用户只需要快捷键时，提供[功能速查](功能速查.md)即可。
 
 ## 用户可以复制给 AI 的请求
 
@@ -20,12 +20,12 @@
 
 ## 2. 下载并核对发布包
 
-打开[指定预览版](https://github.com/81OvO/ViceCity-NuanNuan/releases/tag/v1.0.0-preview.9)，使用 NuanNuan 开头的 ZIP 和同名 .sha256。不要下载 Source code 或使用只返回正式版的 latest。下列命令把管理器留在当前用户的独立目录，日后可用于撤销。若已有同版完整包，核对摘要后复用，避免反复解压。
+打开[指定预览版](https://github.com/81OvO/ViceCity-NuanNuan/releases/tag/v1.0.0-preview.10)，使用 NuanNuan 开头的 ZIP 和同名 .sha256。不要下载 Source code 或使用只返回正式版的 latest。下列命令把管理器留在当前用户的独立目录，日后可用于撤销。若已有同版完整包，核对摘要后复用，避免反复解压。
 
 ~~~powershell
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-$version = 'v1.0.0-preview.9'
+$version = 'v1.0.0-preview.10'
 $file = "NuanNuan-$version.zip"
 $url = "https://github.com/81OvO/ViceCity-NuanNuan/releases/download/$version/$file"
 $dir = Join-Path $env:LOCALAPPDATA ("ViceCityNuanNuan\Packages\$version-" + [guid]::NewGuid().ToString('N').Substring(0,8))
@@ -33,7 +33,7 @@ New-Item -ItemType Directory -Path $dir | Out-Null
 $zip = Join-Path $dir $file
 Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip
 Invoke-WebRequest -UseBasicParsing -Uri "$url.sha256" -OutFile "$zip.sha256"
-$expected = '9A43306D4F8F3953F47E6507D4DA6CB65B911311DEA7EBBEFC5907559134B9F7'
+$expected = '19CBF76EF434D1C529BB9DC9F8A4900DDE778331B06BBC018B191BE662ED8BF4'
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected -or
     (Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -ne "$expected  $file") {
     throw '发布包或校验文件不匹配，停止部署'
@@ -63,8 +63,9 @@ $report
 | 工作台已就绪 | 跳到第 5 步，无需重装。 |
 | 只列出新增或导入 | 确认位置无误后执行第 4 步。 |
 | 提示缺少 Everyone Is Mandy | 按下方步骤补齐，重新检查。 |
-| 显示冲突 | 不要自动覆盖。若目标已有较新的单独修复版，不要用公开版降级覆盖。对已知旧工作台，用图形界面「安装 / 升级」查看替换清单，获得同意后备份升级。命令行没有强制覆盖选项。 |
-| 已有插件摘要不符、第二套框架或未知构建 | 停止，保留原文件，使用干净的兼容环境。不要移除其他模组或绕过校验。 |
+| 显示冲突 | 对已知旧工作台或可升级的旧框架，用图形界面「安装 / 升级」查看替换清单，获得同意后备份升级。若目标已有较新的单独修复版，保留现有版本。命令行没有强制覆盖选项。 |
+| 提示 HotCofVIe 定制核心 | 告知用户官方核心会移除内嵌 HotCofVIe 菜单。由用户选择保留原框架，或在图形界面确认备份升级。 |
+| 已有插件摘要不符、第二套框架、未知框架文件或未知构建 | 停止，保留原文件，使用干净的兼容环境。不要移除其他模组或绕过校验。 |
 | gameDir 不符 | 请用户在启动器中重新选择正确的游戏目录，再关闭启动器复查。 |
 | 其他错误或退出码 2 | 根据报错排查，不要继续写入。 |
 
@@ -87,7 +88,7 @@ if ($LASTEXITCODE -ne 0) { throw '复查失败' }
 
 ## 4. 安装并验收
 
-从标准版 preview.8 升级时，核对两份 MandyLarpRuntime.dll、roles.json、Apply.ps1 和 Palette.ps1 共五项。相同文件会跳过。升级和撤销都会检查未完成的换脸或肤色事务，遇到提示时保留记录，先用当前版本恢复。已完成的旧版 Studio 撤销记录须通过版本和当前配置校验才能继续使用。不要删除或改写记录。
+从标准 preview.9 升级时，核对 `xinput1_4.dll`、`shvi\ScriptHookVI.dll` 和 `shvi\shvi_crash.exe`。相同文件会跳过。已有官方 0.7.0 默认短表时也会列出完整表的替换。若从标准 preview.8 直接升级，额外核对两份 `MandyLarpRuntime.dll`、`roles.json`、`Apply.ps1` 和 `Palette.ps1`。升级和撤销都会检查未完成的换脸或肤色事务，遇到提示时保留记录，先用当前版本恢复。已完成的旧版 Studio 撤销记录须通过版本和当前配置校验才能继续使用。不要删除或改写记录。
 
 只在复查无冲突、目标正确且用户已授权时执行。保留原运行目录中的 .jinghui-backups。不要手工复制整个发布目录到游戏源。
 
@@ -104,7 +105,7 @@ if ($LASTEXITCODE -ne 0 -or $after -notmatch '工作台已就绪') { throw '安�
 
 - 告知用户版本、管理器位置、核对结果、实际新增或替换项及备份记录。检查通过只表示部署就绪，不代表游戏内效果已验证。
 - 用户要求打开时执行下方第一条命令，验证窗口标题为「罪城暖暖工作台」。它不会启动游戏。作者搭配的使用方法见[功能速查](功能速查.md)，不要自动套用。
-- 仅当用户要求回退或卸载时执行第二条命令。旧版无法识别本版新生成的换脸和调色撤销记录。用户如需撤销这些操作，请先在本版工作台处理，再退出工作台回退版本。每次只撤销最近一轮，先读返回信息再决定是否继续。未找到记录或文件被改动时停止，不要删除目录。升级后撤销通常会恢复旧版，此时用相应版本的管理器验证。
+- 仅当用户要求回退或卸载时执行第二条命令。preview.9 和 preview.10 使用相同的工作台撤销记录格式。若要回退到 preview.8 或更早版本，请先处理当前需要撤销的换脸或调色，再退出工作台。每次只撤销最近一轮，先读返回信息再决定是否继续。未找到记录或文件被改动时停止，不要删除目录。升级后撤销通常会恢复旧版，此时用相应版本的管理器验证。
 
 ~~~powershell
 # 可选：仅打开工作台

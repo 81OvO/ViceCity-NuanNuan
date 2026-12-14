@@ -17,6 +17,15 @@ try{
  foreach($name in 'NuanNuan.exe','使用说明.txt','Studio/人物工作台/VodkaStudio.exe','Studio/人物版本/Studio/MandyLarpRuntime.dll','Studio/mods/MandyLarpRuntime.dll','Framework/ScriptHookVI.dll','Framework/1794606036.json','Framework/xinput1_4.dll','Framework/shvi_crash.exe','Source/ScriptHookVI/LICENSE','Source/Native/COPYING','Source/Native/runtime/source/runtime.c'){
   if(!$all.ContainsKey($name)){throw "Missing $name"}
  }
+ # A deployment contains two private copies of one Studio build.
+ $runtimeHash=$all['Studio/mods/MandyLarpRuntime.dll']
+ if($runtimeHash -cne $all['Studio/人物版本/Studio/MandyLarpRuntime.dll']){throw 'Studio archive differs from active runtime'}
+ function Read-BundleText([string]$name){
+   $reader=[IO.StreamReader]::new($zip.GetEntry($name).Open())
+   try{return $reader.ReadToEnd()}finally{$reader.Dispose()}
+ }
+ if((Read-BundleText 'Studio/人物版本/roles.json' | ConvertFrom-Json).Studio -cne $runtimeHash){throw 'Studio build not registered'}
+ if(!(Read-BundleText 'Studio/人物工作台/Palette.ps1').Contains('$studioPaletteHash = '''+$runtimeHash+'''')){throw 'Palette build differs from Studio'}
  $reader=[IO.StreamReader]::new($zip.GetEntry('SHA256SUMS.txt').Open())
  try{$all.Remove('SHA256SUMS.txt')
  while(!$reader.EndOfStream){

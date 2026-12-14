@@ -1,6 +1,6 @@
 # 给 AI 助手的部署指南
 
-适用版本 **v1.0.0-preview.3**，仅供 Windows 10/11 x64 离线剧情模式使用。以下命令在同一个 PowerShell 会话执行。需要 .NET Framework 4.8 和 Windows PowerShell 5.1。用普通用户权限部署到可写目录。
+适用版本 **v1.0.0-preview.4**，仅供 Windows 10/11 x64 离线剧情模式使用。以下命令在同一个 PowerShell 会话执行。需要 .NET Framework 4.8 和 Windows PowerShell 5.1。用普通用户权限部署到可写目录。
 
 ## 用户可以复制给 AI 的请求
 
@@ -15,12 +15,12 @@
 
 ## 2. 下载并核对发布包
 
-打开[指定预览版](https://github.com/81OvO/ViceCity-NuanNuan/releases/tag/v1.0.0-preview.3)，使用 NuanNuan 开头的 ZIP 和同名 .sha256。不要下载 Source code 或使用只返回正式版的 latest。下列命令把管理器留在当前用户的独立目录，日后可用于撤销。若已有同版完整包，核对摘要后复用，避免反复解压。
+打开[指定预览版](https://github.com/81OvO/ViceCity-NuanNuan/releases/tag/v1.0.0-preview.4)，使用 NuanNuan 开头的 ZIP 和同名 .sha256。不要下载 Source code 或使用只返回正式版的 latest。下列命令把管理器留在当前用户的独立目录，日后可用于撤销。若已有同版完整包，核对摘要后复用，避免反复解压。
 
 ~~~powershell
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-$version = 'v1.0.0-preview.3'
+$version = 'v1.0.0-preview.4'
 $file = "NuanNuan-$version.zip"
 $url = "https://github.com/81OvO/ViceCity-NuanNuan/releases/download/$version/$file"
 $dir = Join-Path $env:LOCALAPPDATA ("ViceCityNuanNuan\Packages\$version-" + [guid]::NewGuid().ToString('N').Substring(0,8))
@@ -28,7 +28,7 @@ New-Item -ItemType Directory -Path $dir | Out-Null
 $zip = Join-Path $dir $file
 Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip
 Invoke-WebRequest -UseBasicParsing -Uri "$url.sha256" -OutFile "$zip.sha256"
-$expected = '2F09FB10DEE6F6A3C2EA681D550104972C2BEEF5165E48BBF12AC12D6C3A5DC2'
+$expected = 'AE71FF05D0C7A521C66160BFEAE6AE8243504B62DC6BB5741572652D2810EFC4'
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected -or
     (Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -ne "$expected  $file") {
     throw '发布包或校验文件不匹配，停止部署'
@@ -58,7 +58,7 @@ $report
 | 工作台已就绪 | 跳到第 5 步，无需重装。 |
 | 只列出新增或导入 | 确认位置无误后执行第 4 步。 |
 | 提示缺少 Everyone Is Mandy | 按下方步骤补齐，重新检查。 |
-| 显示冲突 | 不要自动覆盖。若目标已有较新的单独修复版（例如发型保持补丁），不要用公开版降级覆盖。对已知旧工作台，用图形界面「安装 / 升级」查看替换清单，获得同意后备份升级。命令行没有强制覆盖选项。 |
+| 显示冲突 | 不要自动覆盖。若目标已有较新的单独修复版，不要用公开版降级覆盖。对已知旧工作台，用图形界面「安装 / 升级」查看替换清单，获得同意后备份升级。命令行没有强制覆盖选项。 |
 | 已有插件摘要不符、第二套框架或未知构建 | 停止，保留原文件，使用干净的兼容环境。不要移除其他模组或绕过校验。 |
 | gameDir 不符 | 请用户在启动器中重新选择正确的游戏目录，再关闭启动器复查。 |
 | 其他错误或退出码 2 | 根据报错排查，不要继续写入。 |
@@ -81,6 +81,8 @@ if ($LASTEXITCODE -ne 0) { throw '复查失败' }
 ~~~
 
 ## 4. 安装并验收
+
+本版已包含发型保持补丁，无需额外下载。标准 preview.3 升级应只替换两处 MandyLarpRuntime.dll、人物版本下的 roles.json 和人物工作台下的 Apply.ps1、Palette.ps1。已安装相同补丁的文件会自动跳过。若提示换脸或肤色事务尚未完成，保留记录并先用原版恢复。不要为消除冲突直接删除文件。
 
 只在复查无冲突、目标正确且用户已授权时执行。保留原运行目录中的 .jinghui-backups。不要手工复制整个发布目录到游戏源。
 

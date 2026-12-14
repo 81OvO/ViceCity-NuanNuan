@@ -221,9 +221,16 @@ class Mirror : Form {
     if(Eq(path,P(h,name=="VodkaStudio"?Studio:name+".exe")))throw new Exception("请先关闭此目录正在使用的 "+name+"，再安装或撤销。");
    }
  }
+ static void CheckPendingEdits(string h){
+  foreach(var file in new[]{@"人物工作台\face-transaction.json",@"人物工作台\palette-transaction.json"}){
+   string path=Install.CheckPath(P(h,file));
+   if(File.Exists(path)||Directory.Exists(path))
+    throw new IOException("检测到尚未完成的换脸或肤色操作："+file+"。请先用当前版本完成恢复，勿删除记录。");
+  }
+ }
  static string ApplyChecked(string h,Dictionary<string,string> imports,bool replace){
   string path;
-  if(!imports.TryGetValue(Viper,out path))return Install.Apply(h,Payload,imports,replace);
+  CheckPendingEdits(h);if(!imports.TryGetValue(Viper,out path))return Install.Apply(h,Payload,imports,replace);
   using(File.OpenRead(Install.CheckPath(path))){
    if(!KnownPlugin(path))throw new Exception("插件已发生变化，未导入。");
    if(File.Exists(Install.CheckPath(P(h,Viper))))throw new Exception("目标已有插件，未覆盖。请重新检查。");
@@ -231,7 +238,7 @@ class Mirror : Form {
   }
  }
  static string Execute(string op,string h,string g,string v,bool gui){
-  if(op=="/undo"){SafeRoot(h);Idle(h);return Install.Undo(h);}
+  if(op=="/undo"){SafeRoot(h);Idle(h);CheckPendingEdits(h);return Install.Undo(h);}
   string info;var imports=Plan(h,g,v,op=="/open",out info);
   if(op=="/check")return info;
   if(op=="/open"){var exe=P(h,Studio);Process.Start(new ProcessStartInfo(exe){UseShellExecute=true,WorkingDirectory=Path.GetDirectoryName(exe)});return "已打开罪城暖暖人物工作台。";}
@@ -325,9 +332,3 @@ class Mirror : Form {
   Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);Application.Run(new Mirror(args));return 0;
  }
 }
-
-
-
-
-
-

@@ -1,6 +1,8 @@
 # 罪城暖暖工作台源码
 
-这里提供预览版 preview.7 的工作台、发型保持运行库、三个插件、图标绘制程序和离线测试。安装和识别运行目录的代码见 [仓库 installer](https://github.com/81OvO/ViceCity-NuanNuan/tree/main/installer) 或解压后的 Source/Manager。开发者可在没有游戏、VODKA 或个人存档的电脑上构建并测试。
+[GitHub 仓库](https://github.com/81OvO/ViceCity-NuanNuan) · [下载发布包](https://github.com/81OvO/ViceCity-NuanNuan/releases)
+
+这里提供 v1.0.0-preview.8 的工作台、发型保持运行库、三个插件、图标绘制程序和离线测试。安装和识别运行目录的代码见 [仓库 installer](https://github.com/81OvO/ViceCity-NuanNuan/tree/main/installer) 或解压后的 Source/Manager。开发者可在没有游戏、VODKA 或个人存档的电脑上构建并测试。
 
 ## 快速验证界面
 
@@ -35,7 +37,7 @@ build\Studio 仅包含工作台组件。运行时还需要适配的 VODKA 宿主
 
 ## 与发布版核对
 
-Release-Studio.sha256 列出 preview.7 压缩包中 Studio 目录的原始 SHA-256。若已解压该版本，可另指定它的 Studio 目录，例如在当前目录下将包解压至 release 后执行：
+Release-Studio.sha256 列出 v1.0.0-preview.8 压缩包中 Studio 目录的原始 SHA-256。若已解压该版本，可另指定它的 Studio 目录，例如在当前目录下将包解压至 release 后执行：
 
     .\Compare-Studio.ps1 -ReleaseStudio .\release\Studio
 

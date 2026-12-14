@@ -1,4 +1,9 @@
-罪城暖暖工作台    1.0.0-preview.7   |   Windows x64
+罪城暖暖工作台    v1.0.0-preview.8   |   Windows x64
+
+GitHub 仓库  https://github.com/81OvO/ViceCity-NuanNuan
+下载发布包  https://github.com/81OvO/ViceCity-NuanNuan/releases
+
+本版仅更新文档。已安装 preview.7 的玩家无需重装。游戏快捷键和常用操作见解压目录中的《功能速查.md》。
 
 一、第一次使用
 

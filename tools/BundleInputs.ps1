@@ -30,5 +30,6 @@ function Get-BundleInputs {
         Add-InputFile "Source/Manager/$name" (Get-FileHash "$repo/installer/$name").Hash
     }
     Add-InputFile '使用说明.txt' (Get-FileHash "$repo/使用说明.txt").Hash
+    Add-InputFile '功能速查.md' (Get-FileHash "$repo/功能速查.md").Hash
     return $items
 }

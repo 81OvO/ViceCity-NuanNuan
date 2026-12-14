@@ -1,6 +1,8 @@
 # 本地优先的预览发布流程
 
-发布端使用 Windows x64、PowerShell 7、桌面 .NET Framework 4.8 和 Zig 0.15.2。普通用户不需要这些构建工具。GitHub Actions 只处理仓库提交，作者电脑上的定期检查由本地 Codex 执行。其他用户的电脑不会自动同步。
+[GitHub 仓库](https://github.com/81OvO/ViceCity-NuanNuan) · [下载发布包](https://github.com/81OvO/ViceCity-NuanNuan/releases)
+
+本文适用于 v1.0.0-preview.8。发布端使用 Windows x64、PowerShell 7、桌面 .NET Framework 4.8 和 Zig 0.15.2。普通用户不需要这些构建工具。GitHub Actions 只处理仓库提交，作者电脑上的定期检查由本地 Codex 执行。其他用户的电脑不会自动同步。
 
 ## 1. 检测本机变化
 
@@ -29,7 +31,7 @@
 
 ## 3. 打包与发布
 
-先递增 release/version.txt 的预览版本，更新 release/notes.md、使用说明、功能速查和 AI-DEPLOY.md 的版本与发布链接。$previousZip 指向已核验的上版 ZIP。
+先递增 release/version.txt 的预览版本，更新各份说明的适用版本和发布链接，保留功能首次引入的版本号。确认 ZIP 根目录包含使用说明.txt 和功能速查.md，且解压后可以直接打开速查中的在线截图链接。$previousZip 指向已核验的上版 ZIP。
 
 ~~~powershell
 ./tools/New-Preview.ps1 -Root $root -BaseBundle $previousZip -BuiltStudio ./src/build/Studio

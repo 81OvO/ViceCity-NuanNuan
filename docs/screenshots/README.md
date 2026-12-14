@@ -1,6 +1,8 @@
 # 罪城暖暖工作台 · 功能截图
 
-以下截图来自罪城暖暖工作台的 Windows 界面。人物、采集记录和连接状态均为离线演示数据，未连接游戏。点击图片可查看原图。
+[GitHub 仓库](https://github.com/81OvO/ViceCity-NuanNuan) · [下载发布包](https://github.com/81OvO/ViceCity-NuanNuan/releases)
+
+本页适用于 v1.0.0-preview.8。以下截图来自罪城暖暖工作台的 Windows 界面。人物、采集记录和连接状态均为离线演示数据，未连接游戏。点击图片可查看原图。
 
 [附近人物](npc-look-id.png) · [采集历史](id-reader.png) · [换脸与回退](face-template.png) · [脸模详情](face-details.png) · [实时试妆与防花妆](makeup.png) · [采集妆容组合](makeup-sets.png) · [妆容收藏](favorite.png) · [试妆暂停](makeup-paused.png) · [体型调整](shape.png) · [肌肉调整](muscle.png) · [保存外观存档](body-save.png) · [肤色调整](skin-palette.png)
 

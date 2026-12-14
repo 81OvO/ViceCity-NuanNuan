@@ -9,13 +9,20 @@ $hash=(Get-FileHash $p).Hash
 foreach($required in ("$"+"version = '$tag'"),("$"+"expected = '$hash'"),"releases/tag/$tag)"){
  if(!$guide.Contains($required)){throw "AI deployment guide is stale. Expected $required"}
 }
+$project='https://github.com/81OvO/ViceCity-NuanNuan'
+foreach($doc in 'README.md','使用说明.txt','功能速查.md','AI-DEPLOY.md','MAINTAINING.md','docs/screenshots/README.md','src/README.md','src/Native/README.md','release/notes.md'){
+ $text=Get-Content -LiteralPath "$PSScriptRoot/$doc" -Raw -Encoding utf8
+ foreach($url in $project,"$project/releases"){
+  if($text -cnotmatch ([regex]::Escape($url)+'(?=[\s)>]|$)')){throw "Missing GitHub link in $doc ($url)"}
+ }
+}
 $zip=[IO.Compression.ZipFile]::OpenRead($p)
 try{
  $all=@{}
  foreach($e in $zip.Entries){
   $n=$e.FullName
   if($n -match '(^/|\\|:|(^|/)\.{1,2}(/|$)|//|(^|/)(game-input|saves|cache|logs)(/|$)|(^|/)(vodka(-launcher)?\.exe|game_scarlett_master\.exe|viper_everyone_is_mandy\.dll|trainer\.asi|hello_engine\.asi|menu_demo\.asi|launcher-config\.json)$|\.(log|cfg|pdb|bak|tmp)$)' -or $all.ContainsKey($n)){throw "Invalid entry $n"}
-  if($n -notmatch '^(NuanNuan\.exe|使用说明\.txt|SHA256SUMS\.txt|(Framework|Source|Studio)/.+)$'){throw "Unexpected file $n"}
+  if($n -notmatch '^(NuanNuan\.exe|使用说明\.txt|功能速查\.md|SHA256SUMS\.txt|(Framework|Source|Studio)/.+)$'){throw "Unexpected file $n"}
   $stream=$e.Open()
   try{$all[$n]=(Get-FileHash -InputStream $stream).Hash}finally{$stream.Dispose()}
  }

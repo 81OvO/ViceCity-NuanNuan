@@ -1,5 +1,7 @@
 # 罪城暖暖工作台
 
+[GitHub 仓库](https://github.com/81OvO/ViceCity-NuanNuan) · [下载发布包](https://github.com/81OvO/ViceCity-NuanNuan/releases)
+
 [查看五个功能区的 12 张高清截图](docs/screenshots/README.md)
 
 ![粉紫色海岸主题和五个工作台页面](preview.png)
@@ -7,6 +9,8 @@
 为 Windows 版 VODKA 运行环境准备的非官方人物外观工具，仅供离线剧情模式使用。支持换脸、体型、肤色、实时试妆、收藏、抓妆和防花妆。按住 Z 后再按鼠标右键采集目标。
 
 **[功能速查与游戏快捷键](功能速查.md)**　·　**[给 AI 助手的部署指南](AI-DEPLOY.md)**
+
+**v1.0.0-preview.8** 仅更新文档。解压后可在 NuanNuan.exe 旁找到《功能速查.md》。已安装 preview.7 的玩家无需重装。
 
 ## 安装
 
@@ -43,4 +47,4 @@
 
 [从源码构建](src/README.md) · [维护和自动发布](MAINTAINING.md) · [反馈问题](https://github.com/81OvO/ViceCity-NuanNuan/issues)
 
-本地先验证，再同步到仓库。GitHub Actions 通过 Windows 构建、功能测试和整包校验后才发布新预览版。要使用文件分享，请下载 preview.7 或更新版本并执行「安装 / 升级」。
+本地先验证，再同步到仓库。GitHub Actions 通过 Windows 构建、功能测试和整包校验后才发布新预览版。从 preview.7 开始，玩家可以通过单个 .txt 文件分享脸模。

@@ -1,6 +1,6 @@
 # 给 AI 助手的部署指南
 
-适用版本 **v1.0.0-preview.5**，仅供 Windows 10/11 x64 离线剧情模式使用。以下命令在同一个 PowerShell 会话执行。需要 .NET Framework 4.8 和 Windows PowerShell 5.1。用普通用户权限部署到可写目录。
+适用版本 **v1.0.0-preview.6**，仅供 Windows 10/11 x64 离线剧情模式使用。以下命令在同一个 PowerShell 会话执行。需要 .NET Framework 4.8 和 Windows PowerShell 5.1。用普通用户权限部署到可写目录。
 
 ## 用户可以复制给 AI 的请求
 
@@ -11,16 +11,17 @@
 - 从用户给出的 EXE 或文件夹开始。先查同级和父级，再查相邻的 VODKA、game-input 和 launcher-config.json 的 gameDir。相对路径以启动器所在目录为准。不要固定盘符或扫描整盘。发现多个候选且无法区分时，请用户选择。
 - 运行目录必须有 vodka.exe。vodka-launcher.exe 只能用于定位。游戏目录必须有 game_scarlett_master.exe。只有游戏原件时，请用户先准备独立、可运行的 [VODKA](https://git.gtahub.st/skuza/vodka) 环境。不要向游戏源写入任何内容，也不要就地改写硬链接。
 - 本版仅支持[使用说明](使用说明.txt)所列 VODKA 0.7.0 和 Xbox 1.0.2.1 构建。未知版本不要强行安装。运行目录不能等于或位于游戏源内。两者分离时可以显式传入两个路径。
+- 图形管理器可同时拖入两个 EXE。遇到 gameDir 与明确选择不一致，保留用户选择并说明冲突，请用户确认启动器设置。不要自行改写启动配置。
 - 确认游戏、启动器和工作台已关闭。不要强制结束进程。不要上传用户目录、日志、采集、模板或存档。
 
 ## 2. 下载并核对发布包
 
-打开[指定预览版](https://github.com/81OvO/ViceCity-NuanNuan/releases/tag/v1.0.0-preview.5)，使用 NuanNuan 开头的 ZIP 和同名 .sha256。不要下载 Source code 或使用只返回正式版的 latest。下列命令把管理器留在当前用户的独立目录，日后可用于撤销。若已有同版完整包，核对摘要后复用，避免反复解压。
+打开[指定预览版](https://github.com/81OvO/ViceCity-NuanNuan/releases/tag/v1.0.0-preview.6)，使用 NuanNuan 开头的 ZIP 和同名 .sha256。不要下载 Source code 或使用只返回正式版的 latest。下列命令把管理器留在当前用户的独立目录，日后可用于撤销。若已有同版完整包，核对摘要后复用，避免反复解压。
 
 ~~~powershell
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-$version = 'v1.0.0-preview.5'
+$version = 'v1.0.0-preview.6'
 $file = "NuanNuan-$version.zip"
 $url = "https://github.com/81OvO/ViceCity-NuanNuan/releases/download/$version/$file"
 $dir = Join-Path $env:LOCALAPPDATA ("ViceCityNuanNuan\Packages\$version-" + [guid]::NewGuid().ToString('N').Substring(0,8))
@@ -28,7 +29,7 @@ New-Item -ItemType Directory -Path $dir | Out-Null
 $zip = Join-Path $dir $file
 Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip
 Invoke-WebRequest -UseBasicParsing -Uri "$url.sha256" -OutFile "$zip.sha256"
-$expected = '35BF1199EDEC2EC177BBA17F90D8BA85B38773E53CA6E6F9DD201EE4D4BD3700'
+$expected = '65D8055576C08CF3C0ACDB00E460A7CE8C7DA10A17046CEBE260A2DC442E7EFD'
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected -or
     (Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -ne "$expected  $file") {
     throw '发布包或校验文件不匹配，停止部署'

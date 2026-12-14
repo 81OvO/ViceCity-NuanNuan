@@ -4,6 +4,11 @@ if($tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$'){throw 'Bad previ
 $file="NuanNuan-$tag.zip"
 $p="$PSScriptRoot/release/$file"
 if((Get-Content "$p.sha256" -Raw).Trim() -cne "$((Get-FileHash $p).Hash)  $file"){throw 'Bad SHA256'}
+$guide=Get-Content "$PSScriptRoot/AI-DEPLOY.md" -Raw -Encoding utf8
+$hash=(Get-FileHash $p).Hash
+foreach($required in ("$"+"version = '$tag'"),("$"+"expected = '$hash'"),"releases/tag/$tag)"){
+ if(!$guide.Contains($required)){throw "AI deployment guide is stale. Expected $required"}
+}
 $zip=[IO.Compression.ZipFile]::OpenRead($p)
 try{
  $all=@{}
@@ -42,4 +47,3 @@ try{
  }finally{$reader.Dispose()}
  "Verified $file ($($zip.Entries.Count) files)"
 }finally{$zip.Dispose()}
-

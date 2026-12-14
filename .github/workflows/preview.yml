@@ -24,11 +24,12 @@ jobs:
       - name: Test backup, rollback and uninstall
         shell: pwsh
         run: ./installer/InstallTests.ps1
-      - name: Exercise scripts against packaged runtime
+      - name: Test packaged manager, palette and face rollback
         shell: pwsh
         run: |
           $tag = (Get-Content release/version.txt -Raw).Trim()
           Expand-Archive "release/NuanNuan-$tag.zip" src/build
+          ./tools/Test-Manager.ps1 -Manager ./src/build/NuanNuan.exe
           ./src/Test-StudioScripts.ps1
   publish:
     needs: verify
@@ -52,5 +53,3 @@ jobs:
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) { exit 0 }
           gh release create $tag $zip "$zip.sha256" --target $env:GITHUB_SHA --prerelease --title "罪城暖暖工作台 $tag" --notes-file release/notes.md
-
-

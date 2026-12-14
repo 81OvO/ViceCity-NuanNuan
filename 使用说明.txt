@@ -1,4 +1,4 @@
-罪城暖暖工作台    1.0.0-preview.5   |   Windows x64
+罪城暖暖工作台    1.0.0-preview.6   |   Windows x64
 
 一、第一次使用
 
@@ -14,7 +14,8 @@
    下载后先核对压缩包 SHA-256。此预览版未做代码签名，若受组织策略限制，请遵循设备管理要求。
 
 3. 拖入 vodka.exe、vodka-launcher.exe、game_scarlett_master.exe 或对应的文件夹。
-   自动检查附近目录、game-input 和 launcher-config.json 的 gameDir。分开放置或出现多个候选时分别指定两行路径。
+   自动检查附近目录、game-input 和 launcher-config.json 的 gameDir。支持把宿主和游戏 EXE 一起拖入，顺序不限。
+   明确拖入的游戏路径会保留。若与启动器配置不一致，先核对路径。一次只选一个运行目录和一个游戏目录。
    若配置已过期，请先在 VODKA 启动器里重选游戏目录。相对 gameDir 以启动器目录为准。路径可有中文和空格。
    启动器和游戏原件都不能代替 vodka.exe。若只有原目录，请另选独立运行目录。不要选网络位置或目录联接。
 

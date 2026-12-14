@@ -22,18 +22,20 @@
 ./src/Build-Studio.ps1 -Zig $zig -Test
 ./src/Test-StudioScripts.ps1
 ./installer/InstallTests.ps1
+./installer/build.ps1
+./tools/Test-Manager.ps1
 ./src/Compare-Studio.ps1 -ReleaseStudio $root
 ~~~
 
 ## 3. 打包与发布
 
-先递增 release/version.txt 的预览版本，更新 release/notes.md、使用说明和功能速查。$previousZip 指向已核验的上版 ZIP。
+先递增 release/version.txt 的预览版本，更新 release/notes.md、使用说明、功能速查和 AI-DEPLOY.md 的版本与发布链接。$previousZip 指向已核验的上版 ZIP。
 
 ~~~powershell
 ./tools/New-Preview.ps1 -Root $root -BaseBundle $previousZip -BuiltStudio ./src/build/Studio
 ./verify.ps1
 ~~~
 
-用输出的 SHA-256 和版本更新 AI-DEPLOY.md。校验包内源码、敏感信息和许可，在全新目录实测安装、升级、撤销和工作台入口。不要提交 build、临时目录、测试输出或个人路径。保留旧版本。独立验收通过后，仅提交审核过的路径。上游发生变化时重新合并和验证，禁止强推。
+打包脚本会自动更新 AI-DEPLOY.md 的 ZIP 摘要，校验脚本会检查指南中固定的版本、链接与摘要。校验包内源码、敏感信息和许可，在全新目录实测安装、升级、撤销和工作台入口。不要提交 build、临时目录、测试输出或个人路径。保留旧版本。独立验收通过后，仅提交审核过的路径。上游发生变化时重新合并和验证，禁止强推。
 
-推送到 main 后，Windows 验证任务检查清单、构建界面和管理器、测试安装事务、肤色与换脸撤销。全部通过后发布任务才创建新的预发布标签和附件。拉取请求只验证。已经存在的标签不会重写。核对 Actions 结果、标签指向、重新下载的 ZIP 和摘要后，才更新本机成功基线。失败时保留上一版并检查原因。
+推送到 main 后，Windows 验证任务检查清单、构建界面和管理器、使用包内管理器测试多选路径顺序和冲突，测试安装事务、肤色与换脸撤销。全部通过后发布任务才创建新的预发布标签和附件。拉取请求只验证。已经存在的标签不会重写。核对 Actions 结果、标签指向、重新下载的 ZIP 和摘要后，才更新本机成功基线。失败时保留上一版并检查原因。

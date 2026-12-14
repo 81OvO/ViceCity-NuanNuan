@@ -10,6 +10,13 @@ if($tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$'){throw 'Bad previ
 $file="NuanNuan-$tag.zip"
 $p="$repo/release/$file"
 if((Test-Path $p) -or (Test-Path "$p.sha256")){throw 'Version already packaged'}
+# Only replace the one pinned digest in the guide. Leave other trust anchors untouched.
+$guidePath="$repo/AI-DEPLOY.md"
+$guide=Get-Content $guidePath -Raw -Encoding utf8
+$pin=[regex]'(?m)^\$expected = ''([0-9A-F]{64})''\r?$'
+if($pin.Matches($guide).Count -ne 1 -or !$guide.Contains("$"+"version = '$tag'") -or !$guide.Contains("releases/tag/$tag)")){
+ throw 'Update AI-DEPLOY.md version and check its digest line before packaging.'
+}
 $inputs=Get-BundleInputs
 $check=@(& "$PSScriptRoot/Compare-Local.ps1" -Root $Root)
 if($check.Count -ne 12 -or ($check | Where-Object Status -ne Match)){throw 'Unreviewed local changes'}
@@ -44,6 +51,9 @@ try{foreach($n in @($inputs.Keys)+@('SHA256SUMS.txt') | Sort-Object){
  [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,"$dir/$n",$n,'Optimal')
 }}finally{$zip.Dispose()}
 "$((Get-FileHash $p).Hash)  $file" | Set-Content "$p.sha256" -Encoding ascii
+$digest=$pin.Match($guide).Groups[1]
+$guide=$guide.Remove($digest.Index,$digest.Length).Insert($digest.Index,(Get-FileHash $p).Hash)
+[IO.File]::WriteAllText($guidePath,$guide,[Text.UTF8Encoding]::new($false))
 & "$repo/verify.ps1"
 Get-Content "$p.sha256"
 Write-Host "Staging directory retained for inspection: $dir"

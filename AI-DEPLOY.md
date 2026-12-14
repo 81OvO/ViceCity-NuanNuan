@@ -1,0 +1,110 @@
+# 给 AI 助手的部署指南
+
+适用版本 **v1.0.0-preview.3**，仅供 Windows 10/11 x64 离线剧情模式使用。以下命令在同一个 PowerShell 会话执行。需要 .NET Framework 4.8 和 Windows PowerShell 5.1。用普通用户权限部署到可写目录。
+
+## 用户可以复制给 AI 的请求
+
+> 请按这份指南安装或升级罪城暖暖工作台，先确认我的 VODKA 目录和游戏目录。允许从项目 Releases 下载发布包，缺少 Everyone Is Mandy 时允许从 VIper 官网下载。保留我的配置、模组和个人预设，遇到同名冲突先说明。不要启动游戏，也不要替我应用外观。完成后告诉我如何打开、验证和撤销。
+
+## 1. 先定位，后写入
+
+- 从用户给出的 EXE 或文件夹开始。先查同级和父级，再查相邻的 VODKA、game-input 和 launcher-config.json 的 gameDir。相对路径以启动器所在目录为准。不要固定盘符或扫描整盘。发现多个候选且无法区分时，请用户选择。
+- 运行目录必须有 vodka.exe。vodka-launcher.exe 只能用于定位。游戏目录必须有 game_scarlett_master.exe。只有游戏原件时，请用户先准备独立、可运行的 [VODKA](https://git.gtahub.st/skuza/vodka) 环境。不要向游戏源写入任何内容，也不要就地改写硬链接。
+- 本版仅支持[使用说明](使用说明.txt)所列 VODKA 0.7.0 和 Xbox 1.0.2.1 构建。未知版本不要强行安装。运行目录不能等于或位于游戏源内。两者分离时可以显式传入两个路径。
+- 确认游戏、启动器和工作台已关闭。不要强制结束进程。不要上传用户目录、日志、采集、模板或存档。
+
+## 2. 下载并核对发布包
+
+打开[指定预览版](https://github.com/81OvO/ViceCity-NuanNuan/releases/tag/v1.0.0-preview.3)，使用 NuanNuan 开头的 ZIP 和同名 .sha256。不要下载 Source code 或使用只返回正式版的 latest。下列命令把管理器留在当前用户的独立目录，日后可用于撤销。若已有同版完整包，核对摘要后复用，避免反复解压。
+
+~~~powershell
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$version = 'v1.0.0-preview.3'
+$file = "NuanNuan-$version.zip"
+$url = "https://github.com/81OvO/ViceCity-NuanNuan/releases/download/$version/$file"
+$dir = Join-Path $env:LOCALAPPDATA ("ViceCityNuanNuanPackages$version-" + [guid]::NewGuid().ToString('N').Substring(0,8))
+New-Item -ItemType Directory -Path $dir | Out-Null
+$zip = Join-Path $dir $file
+Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip
+Invoke-WebRequest -UseBasicParsing -Uri "$url.sha256" -OutFile "$zip.sha256"
+$expected = '2F09FB10DEE6F6A3C2EA681D550104972C2BEEF5165E48BBF12AC12D6C3A5DC2'
+if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected -or
+    (Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -ne "$expected  $file") {
+    throw '发布包或校验文件不匹配，停止部署'
+}
+$kit = Join-Path $dir 'Kit'
+Expand-Archive -LiteralPath $zip -DestinationPath $kit
+$tool = Join-Path $kit 'NuanNuan.exe'
+~~~
+
+## 3. 只读检查
+
+将两个变量替换为已确认的实际 EXE 完整路径。不要把示例占位符直接运行。管理器是图形程序，使用管道等待它结束并获取 UTF-8 输出。
+
+~~~powershell
+$VodkaExe = '替换为实际的 vodka.exe 完整路径'
+$GameExe = '替换为实际的 game_scarlett_master.exe 完整路径'
+$plugin = Join-Path (Split-Path -Parent $VodkaExe) 'modseveryone-is-mandyiper_everyone_is_mandy.dll'
+$report = & $tool /check $VodkaExe $GameExe | Out-String
+$code = $LASTEXITCODE
+$report
+~~~
+
+核对输出中的 VODKA 和 Game 两行。**退出码 0 也可能表示有待安装项**。按下表决定下一步。
+
+| 检查结果 | 操作 |
+| --- | --- |
+| 工作台已就绪 | 跳到第 5 步，无需重装。 |
+| 只列出新增或导入 | 确认位置无误后执行第 4 步。 |
+| 提示缺少 Everyone Is Mandy | 按下方步骤补齐，重新检查。 |
+| 显示冲突 | 不要自动覆盖。对已知旧工作台，用图形界面「安装 / 升级」查看替换清单，获得同意后备份升级。命令行没有强制覆盖选项。 |
+| 已有插件摘要不符、第二套框架或未知构建 | 停止，保留原文件，使用干净的兼容环境。不要移除其他模组或绕过校验。 |
+| gameDir 不符 | 请用户在启动器中重新选择正确的游戏目录，再关闭启动器复查。 |
+| 其他错误或退出码 2 | 根据报错排查，不要继续写入。 |
+
+### 仅在缺少插件时
+
+管理器的「官网下载」按钮可直接获取插件。无人值守时，只有用户同意联网且目标 DLL 不存在，才运行下段。用户已有离线 DLL 时可直接把 $plugin 指向其绝对路径，跳过下载。管理器同时识别官网版和已有兼容版。[插件来源](https://viper-mods.com/mods/everyone-is-mandy)
+
+~~~powershell
+if (Test-Path -LiteralPath $plugin) { throw '目标已有插件，请先核对版本' }
+$plugin = Join-Path $dir 'viper_everyone_is_mandy.dll'
+if (Test-Path -LiteralPath $plugin) { throw '下载位置已有文件，请先核对' }
+Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 20 -Uri 'https://viper-mods.com/mods/viper_everyone_is_mandy.dll' -OutFile $plugin
+if ((Get-Item -LiteralPath $plugin).Length -ne 328704 -or
+    (Get-FileHash -LiteralPath $plugin).Hash -ne 'B20694FC48E4ED8D14CB02A888986C21D353CCF01E03AB414A5DEE4BE54D8408') {
+    throw '官网插件版本变化，停止导入'
+}
+& $tool /check $VodkaExe $GameExe $plugin | Out-String
+if ($LASTEXITCODE -ne 0) { throw '复查失败' }
+~~~
+
+## 4. 安装并验收
+
+只在复查无冲突、目标正确且用户已授权时执行。保留原运行目录中的 .jinghui-backups。不要手工复制整个发布目录到游戏源。
+
+~~~powershell
+$result = & $tool /install $VodkaExe $GameExe $plugin | Out-String
+$result
+if ($LASTEXITCODE -ne 0) { throw '安装失败，请保留备份并核对提示' }
+$after = & $tool /check $VodkaExe $GameExe | Out-String
+$after
+if ($LASTEXITCODE -ne 0 -or $after -notmatch '工作台已就绪') { throw '安装后未通过检查' }
+~~~
+
+## 5. 交付与恢复
+
+- 告知用户版本、管理器位置、核对结果、实际新增或替换项及备份记录。检查通过只表示部署就绪，不代表游戏内效果已验证。
+- 用户要求打开时执行下方第一条命令，验证窗口标题为「罪城暖暖工作台」。它不会启动游戏。作者搭配的使用方法见[功能速查](功能速查.md)，不要自动套用。
+- 仅当用户要求回退或卸载时执行第二条命令。每次只撤销最近一轮，先读返回信息再决定是否继续。未找到记录或文件被改动时停止，不要删除目录。升级后撤销通常会恢复旧版，此时用相应版本的管理器验证。
+
+~~~powershell
+# 可选：仅打开工作台
+& $tool /open $VodkaExe $GameExe | Out-String
+~~~
+
+~~~powershell
+# 仅限用户要求撤销时，切勿作为安装步骤执行
+& $tool /undo $VodkaExe | Out-String
+~~~

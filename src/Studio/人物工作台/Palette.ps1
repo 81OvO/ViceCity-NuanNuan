@@ -10,7 +10,7 @@ Set-StrictMode -Version Latest
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 
 $palette038Hash = 'D3C11A99381A97EEC8BAB9D5FC17EAF5E5B552E12DA74BC248E838B9A696B364'
-$studioPaletteHash = '1DF05E47CB537C58DBB5B381A7F2C895F6A8C6603B4C8745D40E41533F50C79B'
+$studioPaletteHash = '067E14317EFF746A1B31F5172094448F5C837888C8FF56D72A6C970F6DE48D70'
 $settingsLimit = 64
 $undoLimit = 4096
 $transactionLimit = 16384
@@ -278,7 +278,7 @@ function Get-PaletteContext {
         $record = ConvertFrom-StudioJsonContent -Content $undo
         Confirm-PaletteUndo -Record $record
         $previousStudio = $role -ceq 'Studio' -and $liveHash -ceq $studioPaletteHash -and
-            $record.Hash -cin @('9F6BAA13237BD615D8A709D848F536B601406994BB447D83398D44D8C58333C5','66B440155D865C451D400DF12CA904B3876AB4B4E2F8BC295FCF3E86759FD2FF')
+            $record.Hash -cin @('9F6BAA13237BD615D8A709D848F536B601406994BB447D83398D44D8C58333C5','66B440155D865C451D400DF12CA904B3876AB4B4E2F8BC295FCF3E86759FD2FF','1DF05E47CB537C58DBB5B381A7F2C895F6A8C6603B4C8745D40E41533F50C79B')
         $reply.canUndo = $reply.canApply -and ($record.Hash -ceq $liveHash -or $previousStudio) -and
             $record.After -ceq $selection.Text
     }

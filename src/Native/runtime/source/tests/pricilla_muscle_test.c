@@ -24,15 +24,17 @@ static uint8_t entity[0x200],outer[16],object[0x200],component[0x20],holder[0xd0
 static uint8_t definition[0x34],next_definition[0x34];
 static MuscleDof dofs[FixtureSlots],next_dofs[FixtureSlots];
 static float first_frame[FixtureSlots],second_frame[FixtureSlots];
+static const uint32_t double_handle=0x04460083u;
+static _Alignas(16) uint8_t scene_double[0xa0],double_owner[0x400];
 
 static uint8_t *fixture_entity(uint32_t handle)
 {
-    return handle==lucia_handle ? entity : NULL;
+    return handle==lucia_handle || handle==double_handle ? entity : NULL;
 }
 
 static uint8_t *fixture_owner(uint32_t handle)
 {
-    return handle==lucia_handle ? owner : NULL;
+    return handle==lucia_handle ? owner : handle==double_handle ? double_owner : NULL;
 }
 
 static void load_fixture(void)
@@ -1411,6 +1413,67 @@ static void check_persistent_fitness_reference(void)
     assert(VirtualFree(pages,0,MEM_RELEASE));
 }
 
+static void check_scene_shape(void)
+{
+    enum { Count=160, Height=41, Belly=110, NewHeight=42, NewBelly=111, Thigh=73, Minus=74 };
+    static MuscleDof channels[Count];
+    static float frame[Count];
+    FIELD(uint64_t,model,0x60)=LUCIA_MODEL;
+    FIELD(uintptr_t,owner,8)=(uintptr_t)player;
+    FIELD(float *,store,0x68)=frame;
+    FIELD(uint8_t *,store,0x70)=definition;
+    FIELD(MuscleDof *,definition,0)=channels;
+    FIELD(uint32_t,definition,0x30)=Count;
+    channels[0]=(MuscleDof){.key=lucia_visual_ids[BreastHeightLess],.type=muscle_dof_type,.slot=Height};
+    channels[1]=(MuscleDof){.key=lucia_visual_ids[1],.type=muscle_dof_type,.slot=Belly};
+    channels[2]=(MuscleDof){.key=lucia_visual_ids[ThighFatMore],.type=muscle_dof_type,.slot=Thigh};
+    channels[3]=(MuscleDof){.key=lucia_visual_ids[ThighFatLess],.type=muscle_dof_type,.slot=Minus};
+    frame[Height]=0.75f;
+    frame[Belly]=0.22f;
+    frame[Thigh]=0.35f;
+    frame[Minus]=0.f;
+    request_shape_fixture("PRICE1 -7 -1 31 107 20 150 -50 35 -50 -50 x x x x x x");
+    update(true,60000);
+    assert(frame[Height]==0.55f && frame[Belly]==1.50f && frame[Thigh]==0.f && frame[Minus]==0.07f);
+    frame[Belly]=0.80f;
+    update_lucia_muscle(player,owner,lucia_handle,true,false,60100);
+    assert(frame[Belly]==0.80f);
+    update_lucia_muscle(player,owner,lucia_handle,true,false,60300);
+    assert(frame[Belly]==1.50f && frame[Height]==0.55f);
+
+    /* A borrowed store has one writer, even when the camera changes target. */
+    memcpy(scene_double,player,sizeof(player));
+    FIELD(uint32_t,scene_double,0x9c)=double_handle;
+    FIELD(uintptr_t,double_owner,8)=(uintptr_t)scene_double;
+    update_lucia_muscle(scene_double,double_owner,double_handle,true,false,60600);
+    assert(frame[Height]==0.55f && frame[Belly]==1.50f);
+    update(true,60900);
+    assert(frame[Height]==0.55f && frame[Belly]==1.50f);
+
+    /* The title can rewrite the slot map without replacing any pointers. */
+    channels[0].slot=NewHeight;
+    channels[1].slot=NewBelly;
+    channels[2].slot=Thigh+2;
+    channels[3].slot=Minus+2;
+    frame[NewHeight]=frame[Height];
+    frame[NewBelly]=0.44f;
+    frame[Thigh+2]=frame[Thigh];
+    frame[Minus+2]=frame[Minus];
+    frame[Height]=frame[Belly]=frame[Thigh]=frame[Minus]=0.88f;
+    update(true,61200);
+    assert(frame[NewHeight]==0.55f && frame[NewBelly]==1.50f);
+    assert(frame[Height]==0.88f && frame[Belly]==0.88f && frame[Thigh]==0.88f && frame[Minus]==0.88f);
+    LARGE_INTEGER start,end,hz;
+    QueryPerformanceFrequency(&hz);
+    QueryPerformanceCounter(&start);
+    for (unsigned i=1;i<=1000;++i) update(true,61200+250*i);
+    QueryPerformanceCounter(&end);
+    update(false,312000);
+    assert(frame[NewHeight]==0.75f && frame[NewBelly]==0.44f && frame[Thigh+2]==0.35f && frame[Minus+2]==0.f);
+    printf("Scene shape: shared frame handoff, in-place remap, 250ms cadence, paired restore passed. "
+           "160 descriptors: %.2f us/tick (1000 stable ticks).\n",1000.0*(double)(end.QuadPart-start.QuadPart)/hz.QuadPart);
+}
+
 int main(int argc,char **argv)
 {
     if (argc==3 && !strcmp(argv[1],"--shape-ipc-request"))
@@ -1499,6 +1562,7 @@ int main(int argc,char **argv)
     check_live_muscle_switch();
     check_requested_shape_snapshot();
     check_persistent_fitness_reference();
+    check_scene_shape();
     assert(VirtualFree(appearance_game,0,MEM_RELEASE));
     puts("Pricilla visual fixtures passed: hot config, paired controls, fitness reference and cross-process snapshot.");
     return 0;

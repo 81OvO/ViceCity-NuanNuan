@@ -73,6 +73,10 @@ static void remember_shop(uint8_t *ped,uint8_t *view,bool applied)
 #endif
     shops[slot]=saved;
     ReleaseSRWLockExclusive(&shops_lock);
+#ifdef PRICILLA_VALENTINA_BODY
+    if (applied && ped_model(ped)==LUCIA_MODEL && InterlockedCompareExchange(&body_enabled,0,0))
+        remember_body_actor(ped);
+#endif
 }
 static bool preview_of(const DisplayCopy *anchor,uint8_t *view)
 {
@@ -109,6 +113,65 @@ static bool same_selection(DisplayCopy *copy,uint8_t *ped,uint8_t *view,uint64_t
         !memcmp(copy->sources,FIELD(void *,view,0x90),n*sizeof(void *)) &&
         !memcmp(copy->detail,FIELD(void *,view,0x238),n);
 }
+#ifdef PRICILLA_VALENTINA_BODY
+/* Title timer only. A retained shop render, current player render and their
+   live wardrobes must all agree. A shared model alone is never sufficient. */
+static bool body_preview_matches(uint8_t *ped,uint8_t *view,uint8_t *target)
+{
+    if (!target || ped==target || ped_model(ped)!=LUCIA_MODEL || ped_model(target)!=LUCIA_MODEL ||
+        FIELD(uint8_t,view,0x288)) return false;
+    uint8_t *draw=FIELD(uint8_t *,ped,0x28),*anchor_draw=FIELD(uint8_t *,target,0x28);
+    uint8_t *render=draw ? FIELD(uint8_t *,draw,0x150) : NULL;
+    uint8_t *primary=anchor_draw ? FIELD(uint8_t *,anchor_draw,0x150) : NULL;
+    uint32_t handle=FIELD(uint32_t,target,0x9c);
+    if (!render || !primary || primary==render || !native_muscle_owner) return false;
+    uint8_t *owner=native_muscle_owner(handle);
+    if (!owner || (FIELD(uintptr_t,owner,8)&~(uintptr_t)15)!=(uintptr_t)target) return false;
+    bool matched=false,preview=false;
+    AcquireSRWLockShared(&displays_lock);
+    for (unsigned i=PlayerSlots;i<DisplaySlots;++i) {
+        DisplayCopy *copy=&retained[i].copy;
+        if (slot_render(i)==render && copy->actor_generation==actor_generation && copy->ped==ped &&
+            copy->draw==draw && copy->player_handle==FIELD(uint32_t,ped,0x9c) && copy->local_handle==handle &&
+            copy->owner_view==view && copy->face_replaced && !copy->scene_actor) { preview=true; break; }
+    }
+    for (unsigned i=0;preview && i<PlayerSlots;++i) {
+        DisplayCopy *a=&retained[i].copy;
+        if (slot_render(i)==primary && a->actor_generation==actor_generation && a->ped==target &&
+            a->draw==anchor_draw && a->local_handle==handle && a->player_handle==handle &&
+            a->owner_view==owner+WardrobeViewOffset && a->face_replaced && preview_of(a,view)) {
+            matched=true;
+            break;
+        }
+    }
+    ReleaseSRWLockShared(&displays_lock);
+    return matched;
+}
+static bool selected_body_actor(uint8_t *ped,uint8_t *view)
+{
+    return body_actor(ped,view) || body_preview_matches(ped,view,
+        InterlockedCompareExchangePointer((void *volatile *)&pricilla_body_target,NULL,NULL));
+}
+static void track_body_previews(void)
+{
+    if (!native_muscle_owner) return;
+    ShopWardrobe pending[ARRAYSIZE(shops)];
+    AcquireSRWLockShared(&shops_lock);
+    memcpy(pending,shops,sizeof(pending));
+    ReleaseSRWLockShared(&shops_lock);
+    uint8_t *target=InterlockedCompareExchangePointer((void *volatile *)&pricilla_body_target,NULL,NULL);
+    if (!target) return;
+    for (unsigned i=0;i<ARRAYSIZE(pending);++i) {
+        ShopWardrobe *s=&pending[i];
+        if (!s->applied || !s->ped || s->ped==target) continue;
+        uint8_t *owner=native_muscle_owner(s->handle);
+        if (owner && owner+WardrobeViewOffset==s->view &&
+            (FIELD(uintptr_t,owner,8)&~(uintptr_t)15)==(uintptr_t)s->ped &&
+            FIELD(uint32_t,s->ped,0x9c)==s->handle && FIELD(uint8_t *,s->ped,0x28)==s->draw &&
+            body_preview_matches(s->ped,s->view,target)) remember_body_actor(s->ped);
+    }
+}
+#endif
 static bool build_wardrobe_view(uint8_t *render,uint8_t *ped,uint8_t *view,uint8_t *player,uint32_t target_handle,bool actor,unsigned flags,uint8_t queued)
 {
 #ifdef PRICILLA

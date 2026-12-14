@@ -2,7 +2,7 @@
 
 [GitHub 仓库](https://github.com/81OvO/ViceCity-NuanNuan) · [下载发布包](https://github.com/81OvO/ViceCity-NuanNuan/releases)
 
-这里提供 v1.0.0-preview.8 的工作台、发型保持运行库、三个插件、图标绘制程序和离线测试。安装和识别运行目录的代码见 [仓库 installer](https://github.com/81OvO/ViceCity-NuanNuan/tree/main/installer) 或解压后的 Source/Manager。开发者可在没有游戏、VODKA 或个人存档的电脑上构建并测试。
+这里提供 v1.0.0-preview.9 的工作台、支持体型与发型保持的运行库、三个插件、图标绘制程序和离线测试。安装和识别运行目录的代码见 [仓库 installer](https://github.com/81OvO/ViceCity-NuanNuan/tree/main/installer) 或解压后的 Source/Manager。开发者可在没有游戏、VODKA 或个人存档的电脑上构建并测试。
 
 ## 快速验证界面
 
@@ -29,7 +29,7 @@
 | UI/icon-source | 用 System.Drawing 绘制图标。执行其 build.ps1 会在原目录中生成图标和预览 |
 | UI/tests | 界面、模板和收藏、IPC、预览、同名个人预设的离线测试 |
 | Studio | 工作台依赖的五个 PowerShell 脚本及角色哈希清单 |
-| Native/runtime | 发型保持、外观、体型、肤色、配置监听和实时试妆接口 |
+| Native/runtime | 体型与发型保持、外观、肤色、配置监听和实时试妆接口 |
 | Native/reader、Native/makeup、Native/guard | 目标采集、实时试妆及防花妆插件 |
 | Native/sdk | 编译相关插件需要的 ScriptHook VI 接口头 |
 
@@ -37,13 +37,13 @@ build\Studio 仅包含工作台组件。运行时还需要适配的 VODKA 宿主
 
 ## 与发布版核对
 
-Release-Studio.sha256 列出 v1.0.0-preview.8 压缩包中 Studio 目录的原始 SHA-256。若已解压该版本，可另指定它的 Studio 目录，例如在当前目录下将包解压至 release 后执行：
+Release-Studio.sha256 列出 v1.0.0-preview.9 压缩包中 Studio 目录的原始 SHA-256。若已解压该版本，可另指定它的 Studio 目录，例如在当前目录下将包解压至 release 后执行：
 
     .\Compare-Studio.ps1 -ReleaseStudio .\release\Studio
 
 脚本先对给出的发行版逐文件做完整哈希校验，再检查新构建。运行库、插件、脚本和角色清单按原字节比较。桌面 C# 编译器每次会产生不同的 PE 时间戳和模块标识。比较新编工作台时，脚本仅在内存中将时间戳、MVID 及其对应的 GUID 字符串清零，再核对 SHA-256。不同版本的编译器或资源换行变化也可能导致差异。此检查用于确定源码与指定发布构建的关系，不代替发布包校验。
 
-SHA256SUMS.txt 是本目录的源码清单，使用 UTF-8 和正斜杠相对路径，清单自身除外。源码有不同的换行约定，检出时请保留 .gitattributes。自行修改运行库后，请先审核、测试新接口，再同步更新 Studio/人物版本/roles.json、肤色和换脸脚本对相应构建的校验及管理器的文件清单。旧版本的撤回记录有单独的兼容性判断，不能直接替换所有历史哈希。构建脚本会拒绝与角色清单不符的运行库。
+SHA256SUMS.txt 是本目录的源码清单，使用 UTF-8 和正斜杠相对路径，清单自身除外。源码有不同的换行约定，检出时请保留 .gitattributes。自行修改运行库后，请先审核、测试新接口，再同步更新 Studio/人物版本/roles.json、肤色和换脸脚本对相应构建的校验及管理器的文件清单。Apply.ps1 和 Palette.ps1 分别校验换脸与肤色撤销记录。仅当记录属于已知兼容版本且当前配置仍匹配时，才能沿用已完成操作的记录。不要批量替换历史哈希，也不要将这项兼容处理用于未完成的事务。构建脚本会拒绝与角色清单不符的运行库。
 
 ## 许可
 

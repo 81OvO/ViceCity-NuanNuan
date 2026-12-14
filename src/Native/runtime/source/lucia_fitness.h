@@ -26,7 +26,18 @@ typedef struct {
     bool reference_error;
 } FitnessEdit;
 
-static FitnessEdit lucia_fitness_edit;
+typedef struct {
+    MuscleEdit muscle;
+    FitnessEdit fitness;
+    ShapeConfig config;
+    unsigned muscles,breast,legs,found,fixed;
+    bool disabled,reported,reported_fitness;
+} ShapeActor;
+/* Owned by the title timer. Slot zero is always the current target, so the
+   UI can never read a secondary actor's edits. */
+static ShapeActor shape_actors[DisplaySlots+1];
+#define lucia_muscle_edit (shape_actors[0].muscle)
+#define lucia_fitness_edit (shape_actors[0].fitness)
 
 static float fitness_fat_target(unsigned i)
 {
@@ -35,16 +46,13 @@ static float fitness_fat_target(unsigned i)
 
 static bool bind_fitness_layout(FitnessEdit *edit,const MuscleFrame *frame)
 {
-    size_t bytes=frame->count*sizeof(MuscleDof);
-    MuscleDof *copy=HeapAlloc(GetProcessHeap(),0,bytes);
-    if (!copy) return false;
-    bool ready=muscle_peek(frame->dofs,copy,bytes);
+    bool ready=visual_descriptors_ready(frame);
     if (ready) {
         FitnessEdit previous=*edit;
         edit->native=*frame;
         edit->pending.groups=0;
         edit->owned=0;
-        edit->present=find_visual_slots(copy,frame->count,lucia_fitness_ids,FitnessControlCount,edit->slots);
+        edit->present=find_visual_slots(visual_descriptors,frame->count,lucia_fitness_ids,FitnessControlCount,edit->slots);
         if (same_muscle_actor(&previous.native,frame) && previous.native.store==frame->store) {
             for (unsigned i=0;i<FitnessFatControls;++i) {
                 unsigned bit=1u<<i;
@@ -56,7 +64,6 @@ static bool bind_fitness_layout(FitnessEdit *edit,const MuscleFrame *frame)
             }
         }
     }
-    HeapFree(GetProcessHeap(),0,copy);
     return ready;
 }
 
@@ -164,17 +171,16 @@ static void release_fitness_values(FitnessEdit *edit)
     }
 }
 
-static void update_lucia_fitness(const MuscleFrame *current,MuscleRead status,bool fixed,bool sample_allowed,ULONGLONG now)
+static void update_lucia_fitness(ShapeActor *actor,const MuscleFrame *current,MuscleRead status,bool fixed,bool sample_allowed,ULONGLONG now)
 {
-    static unsigned previous_found=UINT32_MAX,previous_applied=UINT32_MAX;
-    FitnessEdit *edit=&lucia_fitness_edit;
+    FitnessEdit *edit=&actor->fitness;
     if (!lucia_fitness_reference_path[0]) return;
     if (edit->native.ped && (!fixed || !same_muscle_actor(&edit->native,current))) {
         if (edit->owned && native_muscle_owner(edit->native.handle)==edit->native.owner) {
             MuscleFrame old;
             MuscleRead old_status=current_muscle_frame(edit->native.ped,edit->native.owner,edit->native.handle,&old);
             if (old_status==MuscleFrameWaiting) return;
-            if (old_status==MuscleFrameReady && old.store==edit->native.store) {
+            if (old_status==MuscleFrameReady && same_muscle_actor(&old,&edit->native) && old.store==edit->native.store) {
                 if (!same_muscle_layout(&edit->native,&old) && !bind_fitness_layout(edit,&old)) return;
                 edit->native.frame=old.frame;
                 release_fitness_values(edit);
@@ -183,7 +189,7 @@ static void update_lucia_fitness(const MuscleFrame *current,MuscleRead status,bo
         }
         edit->native=(MuscleFrame){0};
         edit->pending.groups=edit->owned=0;
-        previous_found=previous_applied=UINT32_MAX;
+        actor->reported_fitness=false;
     }
     if (!fixed || status!=MuscleFrameReady) {
         edit->pending.groups=0;
@@ -193,7 +199,8 @@ static void update_lucia_fitness(const MuscleFrame *current,MuscleRead status,bo
     bool layout_changed=!same_muscle_layout(&edit->native,current);
     if (layout_changed && !bind_fitness_layout(edit,current)) return;
     edit->native.frame=current->frame;
-    poll_fitness_reference(edit,sample_allowed,now);
+    if (actor==shape_actors) poll_fitness_reference(edit,sample_allowed,now);
+    else edit->pending.groups=0;
     unsigned found=0,applied=0;
     for (unsigned i=0;i<FitnessFatPairs;++i) {
         float value[2];
@@ -202,12 +209,13 @@ static void update_lucia_fitness(const MuscleFrame *current,MuscleRead status,bo
         if (!(lucia_fitness_reference.groups&(1u<<i)) || !read_fitness_group(edit,i,value)) continue;
         if (apply_fitness_group(edit,i,value)) ++applied;
     }
-    if (found!=previous_found || applied!=previous_applied) {
+    if (!actor->reported_fitness || found!=actor->found || applied!=actor->fixed) {
         char line[144];
         snprintf(line,sizeof(line),"[Pricilla/body.fitness] handle=%08x fatPairsFound=%u/%u fatPairsFixed=%u/%u",
                  current->handle,found,(unsigned)FitnessFatPairs,applied,(unsigned)FitnessFatPairs);
         log_line(line);
-        previous_found=found;
-        previous_applied=applied;
+        actor->found=found;
+        actor->fixed=applied;
+        actor->reported_fitness=true;
     }
 }

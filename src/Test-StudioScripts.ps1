@@ -44,6 +44,26 @@ try {
     $null = Invoke-OfflineStudio 'Apply.ps1' @('-Action','Undo')
     if (Test-Path -LiteralPath $face) { throw 'Face rollback' }
     Write-Host 'PASS scripted palette and face apply/undo without a game or personal profile.'
+    # Simulate completed records left by preview.8, without touching pending transactions.
+    $previous='1DF05E47CB537C58DBB5B381A7F2C895F6A8C6603B4C8745D40E41533F50C79B'
+    $active=(Get-FileHash -LiteralPath "$studio/mods/MandyLarpRuntime.dll").Hash
+    function Set-PreviousRecord([string]$name){
+        $file=Join-Path $root "人物工作台/$name-undo.json"
+        $receipt=[IO.File]::ReadAllText($file)
+        if(!$receipt.Contains($active)){throw "Missing active hash in $name receipt"}
+        [IO.File]::WriteAllText($file,$receipt.Replace($active,$previous),[Text.UTF8Encoding]::new($false))
+    }
+    $state = Invoke-OfflineStudio 'Palette.ps1' @('-Action','Apply','-Preset','warm','-ExpectedToken',$state.token) | ConvertFrom-Json
+    Set-PreviousRecord 'palette'
+    $state = Invoke-OfflineStudio 'Palette.ps1' @('-Action','Status') | ConvertFrom-Json
+    if (!$state.canUndo) {throw 'Previous palette not recognized'}
+    $state = Invoke-OfflineStudio 'Palette.ps1' @('-Action','Undo','-ExpectedToken',$state.token) | ConvertFrom-Json
+    if (!$state.isDefault -or (Test-Path -LiteralPath $palette)){throw 'Previous palette rollback'}
+    $null = Invoke-OfflineStudio 'Apply.ps1' @('-Action','Apply','-Data',$encoded)
+    Set-PreviousRecord 'face'
+    $null = Invoke-OfflineStudio 'Apply.ps1' @('-Action','Undo')
+    if (Test-Path -LiteralPath $face) {throw 'Previous face rollback'}
+    Write-Host 'PASS completed preview.8 palette and face rollback after runtime upgrade.'
 } finally {
     $env:PSModulePath = $originalModules
 }

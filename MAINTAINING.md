@@ -2,7 +2,7 @@
 
 [GitHub 仓库](https://github.com/81OvO/ViceCity-NuanNuan) · [下载发布包](https://github.com/81OvO/ViceCity-NuanNuan/releases)
 
-本文适用于 v1.0.0-preview.8。发布端使用 Windows x64、PowerShell 7、桌面 .NET Framework 4.8 和 Zig 0.15.2。普通用户不需要这些构建工具。GitHub Actions 只处理仓库提交，作者电脑上的定期检查由本地 Codex 执行。其他用户的电脑不会自动同步。
+本文适用于 v1.0.0-preview.9。发布端使用 Windows x64、PowerShell 7、桌面 .NET Framework 4.8 和 Zig 0.15.2。普通用户不需要这些构建工具。GitHub Actions 只处理仓库提交，作者电脑上的定期检查由本地 Codex 执行。其他用户的电脑不会自动同步。
 
 ## 1. 检测本机变化
 
@@ -18,7 +18,8 @@
 
 1. 核对上游 main 和最近成功发布的标签，逐项合并对应源码。先在独立目录构建、测试并确认本地正式版本，保留用户数据和回退副本。只有源码改动时由维护者主动发起构建。
 2. 审核运行库和原生组件的接口与来源，必要时同步两个 DLL、roles.json、Palette.ps1。按[源码说明](src/README.md)更新 src/Release-Studio.sha256、界面规范化摘要、installer/Manifest.cs 和 src/SHA256SUMS.txt。保留源码原始编码和换行。不要从未知二进制直接生成信任清单。
-3. 只在干净副本中运行测试。打包使用上一份已校验 ZIP 中的框架和对应源码，仅提取固定清单并再次逐项核对。框架变更需单独复核来源、许可和 tools/ScriptHookVI.sha256。
+3. 从原版 preview.8 升级时，核对两份运行库、roles.json、Apply.ps1 和 Palette.ps1 共五个工作台文件。检查两代旧 Studio 运行库（66B44015…、1DF05E47…）的换脸与肤色撤销记录，覆盖配置匹配、配置已变及未完成事务。回退前先在新版测试新记录的撤销。体型和发型保持的离线结果与游戏画面验证应分开记录。
+4. 只在干净副本中运行测试。打包使用上一份已校验 ZIP 中的框架和对应源码，仅提取固定清单并再次逐项核对。框架变更需单独复核来源、许可和 tools/ScriptHookVI.sha256。
 
 ~~~powershell
 ./src/Build-Studio.ps1 -Zig $zig -Test

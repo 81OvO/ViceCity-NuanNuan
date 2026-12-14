@@ -178,12 +178,15 @@ typedef struct {
     uint8_t *ped;
     uint64_t model;
     bool touched;
+    unsigned last_rig_result;
 #endif
 } BodyActor;
 static BodyActor body_actors[DisplaySlots];
 static SRWLOCK body_actors_lock=SRWLOCK_INIT;
 #ifdef PRICILLA_VALENTINA_BODY
 static uint8_t *volatile pricilla_body_target;
+static bool selected_body_actor(uint8_t *ped,uint8_t *view);
+static void track_body_previews(void);
 
 static bool body_lucia_identity(uint8_t *ped,uint8_t *view)
 {
@@ -199,13 +202,12 @@ static bool body_actor(uint8_t *ped,uint8_t *view)
 #ifdef PRICILLA_VALENTINA_BODY
     uint8_t *target=InterlockedCompareExchangePointer((void *volatile *)&pricilla_body_target,NULL,NULL);
     if (!target || (FIELD(uint32_t,ped,0x9c)&0x3e0000u)!=0x60000u) return false;
-    if (ped!=target && !current_scene_id()) return false;
     uint64_t model=ped_model(ped);
     if (!model || model==JASON_MODEL || model==DONOR_MODEL) return false;
     if (ped==target)
         return npc_lucia_identity(ped,view) || verified_scene_actor(ped,view);
-    /* Standalone shop previews can reuse the model and head; only a genuine
-       scripted scene may associate a second wardrobe with the target. */
+    /* Some scripted cameras have no scene id. A second actor still needs
+       independent identity evidence or a live, matched preview render. */
     return verified_scene_actor(ped,view) && npc_lucia_identity(ped,view);
 #else
     uint64_t model=ped_model(ped);
@@ -232,7 +234,8 @@ static void remember_body_actor(uint8_t *ped)
             bool same_actor=slot->ped==ped && slot->model==model;
             if (!same_actor || slot->draw!=draw || slot->render!=render)
                 *slot=(BodyActor){.handle=handle,.draw=draw,.render=render,.revision=slot->revision+1,
-                                  .ped=ped,.model=model,.touched=same_actor && slot->touched};
+                                  .ped=ped,.model=model,.touched=same_actor && slot->touched,
+                                  .last_rig_result=same_actor ? slot->last_rig_result : 0};
 #else
             if (slot->draw!=draw || slot->render!=render)
                 *slot=(BodyActor){.handle=handle,.draw=draw,.render=render,.revision=slot->revision+1};
@@ -338,7 +341,10 @@ static void clear_actor_body(uint8_t *owner)
     if (tracked && body_actor(ped,owner+WardrobeViewOffset) && current_owner(ped)==owner) {
         run_body_pass(native_clear_body,owner,true);
         invalidate_body(FIELD(uint32_t,ped,0x9c));
-    } else native_clear_body(owner);
+    } else {
+        native_clear_body(owner);
+        if (tracked && ped_model(ped)==LUCIA_MODEL) invalidate_body(FIELD(uint32_t,ped,0x9c));
+    }
 #else
     uint32_t handle=tracked ? FIELD(uint32_t,ped,0x9c) : 0;
     if (tracked && body_actor(ped,owner+WardrobeViewOffset)) run_body_pass(native_clear_body,owner,true);
@@ -356,6 +362,9 @@ static void update_body_actors(bool enabled)
     ULONGLONG now=GetTickCount64();
     if (previous==(LONG)enabled && now<next) return;
     next=now+250;
+#ifdef PRICILLA_VALENTINA_BODY
+    if (enabled && !previous) track_body_previews();
+#endif
     for (unsigned i=0;i<ARRAYSIZE(body_actors);++i) {
         AcquireSRWLockShared(&body_actors_lock);
         BodyActor actor=body_actors[i];
@@ -369,7 +378,7 @@ static void update_body_actors(bool enabled)
                   ped_model(ped)==actor.model;
         if (live && (FIELD(uint8_t,view,0x288) || !FIELD(uint32_t,view,0x98))) continue;
         live=live && body_lucia_identity(ped,view);
-        bool selected=live && enabled && body_actor(ped,view);
+        bool selected=live && enabled && selected_body_actor(ped,view);
         live=live && (selected || actor.touched);
         uintptr_t draw=live ? FIELD(uintptr_t,ped,0x28) : 0;
         uintptr_t render=draw ? FIELD(uintptr_t,draw,0x150) : 0;
@@ -397,7 +406,11 @@ static void update_body_actors(bool enabled)
             run_body_pass(native_clear_body,owner,true);
             if (selected) resolved=run_body_pass(native_apply_body,owner,false);
             else native_apply_body(owner);
+#ifdef PRICILLA_VALENTINA_BODY
+            if (!selected || actor.last_rig_result!=resolved+1) {
+#else
             if (!actor.retry || resolved==wanted || !selected) {
+#endif
                 char message[220];
 #ifdef PRICILLA_VALENTINA_BODY
                 snprintf(message,sizeof(message),"[Pricilla/body.profile] handle=%08x profile=%s rigControls=%u/%u",
@@ -421,6 +434,7 @@ static void update_body_actors(bool enabled)
             if (live && selected) {
 #ifdef PRICILLA_VALENTINA_BODY
                 slot->draw=draw;
+                slot->last_rig_result=resolved+1;
 #endif
                 slot->render=render;
                 slot->owner=(uintptr_t)owner;

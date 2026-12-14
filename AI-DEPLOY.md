@@ -2,9 +2,9 @@
 
 [GitHub 仓库](https://github.com/81OvO/ViceCity-NuanNuan) · [下载发布包](https://github.com/81OvO/ViceCity-NuanNuan/releases)
 
-适用版本 **v1.0.0-preview.8**，仅供 Windows 10/11 x64 离线剧情模式使用。以下命令在同一个 PowerShell 会话执行。需要 .NET Framework 4.8 和 Windows PowerShell 5.1。用普通用户权限部署到可写目录。
+适用版本 **v1.0.0-preview.9**，仅供 Windows 10/11 x64 离线剧情模式使用。以下命令在同一个 PowerShell 会话执行。需要 .NET Framework 4.8 和 Windows PowerShell 5.1。用普通用户权限部署到可写目录。
 
-本版仅更新文档。已安装 preview.7 且工作台正常时，无需重新安装。用户只需要快捷键时，提供[功能速查](功能速查.md)即可。
+本版新增体型保持，继续包含发型保持。无需另装这两项补丁。用户只需要快捷键时，提供[功能速查](功能速查.md)即可。
 
 ## 用户可以复制给 AI 的请求
 
@@ -20,12 +20,12 @@
 
 ## 2. 下载并核对发布包
 
-打开[指定预览版](https://github.com/81OvO/ViceCity-NuanNuan/releases/tag/v1.0.0-preview.8)，使用 NuanNuan 开头的 ZIP 和同名 .sha256。不要下载 Source code 或使用只返回正式版的 latest。下列命令把管理器留在当前用户的独立目录，日后可用于撤销。若已有同版完整包，核对摘要后复用，避免反复解压。
+打开[指定预览版](https://github.com/81OvO/ViceCity-NuanNuan/releases/tag/v1.0.0-preview.9)，使用 NuanNuan 开头的 ZIP 和同名 .sha256。不要下载 Source code 或使用只返回正式版的 latest。下列命令把管理器留在当前用户的独立目录，日后可用于撤销。若已有同版完整包，核对摘要后复用，避免反复解压。
 
 ~~~powershell
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-$version = 'v1.0.0-preview.8'
+$version = 'v1.0.0-preview.9'
 $file = "NuanNuan-$version.zip"
 $url = "https://github.com/81OvO/ViceCity-NuanNuan/releases/download/$version/$file"
 $dir = Join-Path $env:LOCALAPPDATA ("ViceCityNuanNuan\Packages\$version-" + [guid]::NewGuid().ToString('N').Substring(0,8))
@@ -33,7 +33,7 @@ New-Item -ItemType Directory -Path $dir | Out-Null
 $zip = Join-Path $dir $file
 Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip
 Invoke-WebRequest -UseBasicParsing -Uri "$url.sha256" -OutFile "$zip.sha256"
-$expected = '45420B537227A216866428E2DE1714B67C4DD39B7629E20714310EC8E69EF1C5'
+$expected = '9A43306D4F8F3953F47E6507D4DA6CB65B911311DEA7EBBEFC5907559134B9F7'
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected -or
     (Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -ne "$expected  $file") {
     throw '发布包或校验文件不匹配，停止部署'
@@ -87,7 +87,7 @@ if ($LASTEXITCODE -ne 0) { throw '复查失败' }
 
 ## 4. 安装并验收
 
-本版已包含发型保持补丁，无需额外下载。从旧版升级时，请核对管理器列出的变更。已安装的相同文件会自动跳过。若提示换脸或肤色事务尚未完成，保留记录并先用原版恢复。不要为消除冲突直接删除文件。
+从标准版 preview.8 升级时，核对两份 MandyLarpRuntime.dll、roles.json、Apply.ps1 和 Palette.ps1 共五项。相同文件会跳过。升级和撤销都会检查未完成的换脸或肤色事务，遇到提示时保留记录，先用当前版本恢复。已完成的旧版 Studio 撤销记录须通过版本和当前配置校验才能继续使用。不要删除或改写记录。
 
 只在复查无冲突、目标正确且用户已授权时执行。保留原运行目录中的 .jinghui-backups。不要手工复制整个发布目录到游戏源。
 
@@ -104,7 +104,7 @@ if ($LASTEXITCODE -ne 0 -or $after -notmatch '工作台已就绪') { throw '安�
 
 - 告知用户版本、管理器位置、核对结果、实际新增或替换项及备份记录。检查通过只表示部署就绪，不代表游戏内效果已验证。
 - 用户要求打开时执行下方第一条命令，验证窗口标题为「罪城暖暖工作台」。它不会启动游戏。作者搭配的使用方法见[功能速查](功能速查.md)，不要自动套用。
-- 仅当用户要求回退或卸载时执行第二条命令。每次只撤销最近一轮，先读返回信息再决定是否继续。未找到记录或文件被改动时停止，不要删除目录。升级后撤销通常会恢复旧版，此时用相应版本的管理器验证。
+- 仅当用户要求回退或卸载时执行第二条命令。旧版无法识别本版新生成的换脸和调色撤销记录。用户如需撤销这些操作，请先在本版工作台处理，再退出工作台回退版本。每次只撤销最近一轮，先读返回信息再决定是否继续。未找到记录或文件被改动时停止，不要删除目录。升级后撤销通常会恢复旧版，此时用相应版本的管理器验证。
 
 ~~~powershell
 # 可选：仅打开工作台
@@ -130,4 +130,4 @@ if ($LASTEXITCODE -ne 0 -or $after -notmatch '工作台已就绪') { throw '安�
 1. 从宿主 EXE 旁的环境定位游戏源、mods、shvi 和启动配置。核实加载器、ScriptHook VI 接口、NativeDB、Everyone Is Mandy 和运行库版本。不要重命名 EXE 冒充 VODKA 或删除哈希检查。
 2. 给 installer/Mirror.cs 增加独立的分支识别和已验证构建白名单。同步检查 src/UI/Source 中的 Studio.cs、GameRead.cs 以及 src/Studio 下 Apply 和 Palette 的进程名、路径与文件占用判断。
 3. 检查 src/Native 的 reader 相邻目录定位、runtime 商店模式判断、试妆和防花妆接口。无法确认的功能保持关闭。重新构建并同步两个运行库副本、roles.json、Palette 和安装清单。
-4. 在可丢弃的目录测试分离布局、错误构建拒绝、安装、升级、撤销和界面。由用户在离线环境确认采集、试妆、换脸、发型保持和恢复。分别记录离线测试与游戏内实测范围。
+4. 在可丢弃的目录测试分离布局、错误构建拒绝、安装、升级、撤销和界面。由用户在离线环境确认采集、试妆、换脸、发型保持、过场与商店预览的体型保持和恢复。分别记录离线测试与游戏内实测范围。

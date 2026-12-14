@@ -200,11 +200,13 @@ function Invoke-StudioAction {
         throw '没有可撤回的工作台应用。'
     }
     $restore = ConvertFrom-StudioJsonContent -Content $before.Undo
-    # Only the completed preview.3 face undo format is shared with preview.4.
+    # Rebind only completed face undo records from the two known compatible older runtimes.
     # Rebind this in-memory copy after checking the active runtime and applied bytes.
     # Recovery still validates both transaction snapshots against the current build.
-    if ($before.Hash -ceq '1DF05E47CB537C58DBB5B381A7F2C895F6A8C6603B4C8745D40E41533F50C79B' -and
-        $restore.Hash -is [string] -and $restore.Hash.Equals('66B440155D865C451D400DF12CA904B3876AB4B4E2F8BC295FCF3E86759FD2FF') -and
+    if ($before.Hash -ceq '067E14317EFF746A1B31F5172094448F5C837888C8FF56D72A6C970F6DE48D70' -and
+        $restore.Hash -is [string] -and (
+            $restore.Hash.Equals('66B440155D865C451D400DF12CA904B3876AB4B4E2F8BC295FCF3E86759FD2FF') -or
+            $restore.Hash.Equals('1DF05E47CB537C58DBB5B381A7F2C895F6A8C6603B4C8745D40E41533F50C79B')) -and
         $restore.Role -is [string] -and $restore.Role.Equals('Studio') -and
         ($restore.Version -is [int] -or $restore.Version -is [long]) -and $restore.Version -eq 1) {
         if ($restore.AppliedConfig -isnot [string] -or !$restore.AppliedConfig.Length -or

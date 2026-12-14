@@ -1380,9 +1380,11 @@ static void update_appearance(uint8_t *state)
     if (body_on && owner && body_actor(ped,owner+WardrobeViewOffset)) remember_body_actor(ped);
     update_body_actors(body_on);
 #ifdef PRICILLA
-    bool muscle_on=body_on && ped && ped==viewer && owner && ped_model(ped)==LUCIA_MODEL;
-    update_lucia_muscle(ped,owner,handle,muscle_on,!camera && !scene,now);
-    poll_lucia_shape_snapshot(ped==viewer ? ped : NULL,owner,handle,body_on,now);
+    bool player_shape=ped && ped==viewer && ped_model(ped)==LUCIA_MODEL;
+    bool muscle_on=body_on && ped && owner && (ped_model(ped)==LUCIA_MODEL ||
+        (verified_scene_actor(ped,owner+WardrobeViewOffset) && npc_lucia_identity(ped,owner+WardrobeViewOffset)));
+    update_lucia_muscle(ped,owner,handle,muscle_on,player_shape && !camera && !scene,now);
+    poll_lucia_shape_snapshot(player_shape ? ped : NULL,owner,handle,body_on,now);
 #endif
 #elif defined(VALENTINA_BODY)
     {
@@ -2033,8 +2035,8 @@ static MH_STATUS create_appearance_hooks(uint8_t *game, HMODULE payload)
         matches_entry(game,game_size,0xf9e31,muscle_frame_write,sizeof(muscle_frame_write),"Lucia visual muscle slot");
     native_muscle_entity=muscle_layout ? TITLE(MuscleEntity,0x4d9fa40) : NULL;
     native_muscle_owner=muscle_layout ? TITLE(MuscleEntity,0x50a16e0) : NULL;
-    log_line(muscle_layout ? "[Pricilla/body.muscle] revision=fitness-lock-2 ready=1" :
-                             "[Pricilla/body.muscle] revision=fitness-lock-2 ready=0");
+    log_line(muscle_layout ? "[Pricilla/body.muscle] revision=scene-shape-3 ready=1" :
+                             "[Pricilla/body.muscle] revision=scene-shape-3 ready=0");
 
 #if !defined(NPC038) || defined(VODKA_FACE)
     static const uint8_t card_publish[]={0x83,0xf9,0xff,0x74,0x18,0xc1,0xe1,0x09,0x41,0xb8,0,0x02,0,0};

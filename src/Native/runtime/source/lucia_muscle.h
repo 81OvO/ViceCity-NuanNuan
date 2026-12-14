@@ -90,6 +90,7 @@ typedef struct {
     uint8_t *ped,*owner,*store,*definition,*frame;
     const MuscleDof *dofs;
     uint32_t handle,count;
+    uint64_t model,layout_key;
 } MuscleFrame;
 
 typedef struct {
@@ -100,8 +101,6 @@ typedef struct {
     bool fixed_height;
 } MuscleEdit;
 typedef enum { MuscleActorMissing, MuscleFrameWaiting, MuscleFrameReady } MuscleRead;
-
-static MuscleEdit lucia_muscle_edit;
 
 static bool muscle_peek(const void *address,void *value,size_t size)
 {
@@ -137,6 +136,32 @@ static uint8_t *muscle_store(uint32_t handle)
     return store;
 }
 
+/* A cutscene can rebuild the descriptor list in place. Read it once per
+   title update, with reusable scratch memory, and detect slot/identity edits. */
+static MuscleDof visual_descriptors[MuscleDofLimit];
+static const MuscleDof *visual_source;
+static uint64_t visual_key;
+static bool visual_layout_key(const MuscleFrame *frame,uint64_t *key)
+{
+    visual_source=NULL;
+    if (!muscle_peek(frame->dofs,visual_descriptors,frame->count*sizeof(MuscleDof))) return false;
+    uint64_t hash=UINT64_C(14695981039346656037);
+    for (unsigned i=0;i<frame->count;++i) {
+        MuscleDof d=visual_descriptors[i];
+        hash=(hash^d.key)*UINT64_C(1099511628211);
+        hash=(hash^d.type)*UINT64_C(1099511628211);
+        hash=(hash^d.slot)*UINT64_C(1099511628211);
+    }
+    visual_source=frame->dofs;
+    *key=visual_key=hash;
+    return true;
+}
+static bool visual_descriptors_ready(const MuscleFrame *frame)
+{
+    if (visual_source==frame->dofs && visual_key==frame->layout_key) return true;
+    uint64_t key;
+    return visual_layout_key(frame,&key) && key==frame->layout_key;
+}
 static MuscleRead current_muscle_frame(uint8_t *ped,uint8_t *owner,uint32_t handle,MuscleFrame *out)
 {
     uintptr_t owner_ped=0;
@@ -148,11 +173,15 @@ static MuscleRead current_muscle_frame(uint8_t *ped,uint8_t *owner,uint32_t hand
         !muscle_peek(owner+8,&owner_ped,sizeof(owner_ped)) || (owner_ped&~(uintptr_t)15)!=(uintptr_t)ped ||
         !muscle_peek(ped+0x9c,&live_handle,sizeof(live_handle)) || live_handle!=handle ||
         !muscle_peek(ped+0x20,&model,sizeof(model)) || !model ||
-        !muscle_peek(model+0x60,&model_id,sizeof(model_id)) || model_id!=LUCIA_MODEL) return MuscleActorMissing;
+        !muscle_peek(model+0x60,&model_id,sizeof(model_id)) || !model_id || model_id==JASON_MODEL ||
+        model_id==DONOR_MODEL || !native_muscle_owner || native_muscle_owner(handle)!=owner)
+        return MuscleActorMissing;
     if (!muscle_peek(owner+WardrobeViewOffset+0x288,&loading,sizeof(loading)) || loading ||
         !muscle_peek(ped+0x28,&draw,sizeof(draw)) || !draw ||
         !muscle_peek(draw+0x150,&render,sizeof(render)) || !render) return MuscleFrameWaiting;
-    MuscleFrame current={.ped=ped,.owner=owner,.handle=handle,.store=muscle_store(handle)};
+    if (model_id!=LUCIA_MODEL && (!scene_head(owner+WardrobeViewOffset) ||
+        !npc_lucia_identity(ped,owner+WardrobeViewOffset))) return MuscleActorMissing;
+    MuscleFrame current={.ped=ped,.owner=owner,.handle=handle,.model=model_id,.store=muscle_store(handle)};
     if (!current.store) return MuscleFrameWaiting;
 
     /* The immediate branch of the title's visual setter uses only the
@@ -163,20 +192,21 @@ static MuscleRead current_muscle_frame(uint8_t *ped,uint8_t *owner,uint32_t hand
         !muscle_peek(current.store+0x70,&current.definition,sizeof(current.definition)) || !current.definition ||
         !muscle_peek(current.definition,&current.dofs,sizeof(current.dofs)) || !current.dofs ||
         !muscle_peek(current.definition+0x30,&current.count,sizeof(current.count)) ||
-        !current.count || current.count>MuscleDofLimit) return MuscleFrameWaiting;
+        !current.count || current.count>MuscleDofLimit ||
+        !visual_layout_key(&current,&current.layout_key)) return MuscleFrameWaiting;
     *out=current;
     return MuscleFrameReady;
 }
 
 static bool same_muscle_actor(const MuscleFrame *a,const MuscleFrame *b)
 {
-    return a->ped==b->ped && a->owner==b->owner && a->handle==b->handle;
+    return a->ped==b->ped && a->owner==b->owner && a->handle==b->handle && a->model==b->model;
 }
 
 static bool same_muscle_layout(const MuscleFrame *a,const MuscleFrame *b)
 {
     return same_muscle_actor(a,b) && a->store==b->store && a->definition==b->definition &&
-           a->dofs==b->dofs && a->count==b->count;
+           a->dofs==b->dofs && a->count==b->count && a->layout_key==b->layout_key;
 }
 
 /* Reject aliasing even against an unlisted appearance control. */
@@ -243,16 +273,30 @@ static bool read_muscle_value(const MuscleEdit *edit,unsigned i,float *value)
     return read_visual_value(&edit->native,edit->slots[i],value);
 }
 
+/* A moved zero alone may simply be native neutral. Carry it only when the
+   explicitly configured nonzero opposite side is also our exact edit. */
+static bool carried_pair_zero(const MuscleEdit *edit,const MuscleEdit *previous,unsigned i)
+{
+    for (unsigned field=0;field<ARRAYSIZE(lucia_shape_pairs);++field) {
+        const ShapePair *pair=&lucia_shape_pairs[field];
+        if (!shape_field_set(field) || (i!=pair->more && i!=pair->less)) continue;
+        unsigned other=i==pair->more ? pair->less : pair->more;
+        float value;
+        /* Never restore two nonzero opposing sides into a moved pair. */
+        return (edit->present&previous->owned&(1u<<other)) && previous->restore[other]==0.f &&
+               previous->applied[other]!=0.f &&
+               read_muscle_value(edit,other,&value) && value==previous->applied[other];
+    }
+    return false;
+}
+
 static bool bind_muscle_layout(MuscleEdit *edit,const MuscleFrame *frame)
 {
-    size_t bytes=frame->count*sizeof(MuscleDof);
-    MuscleDof *copy=HeapAlloc(GetProcessHeap(),0,bytes);
-    if (!copy) return false;
-    bool ready=muscle_peek(frame->dofs,copy,bytes);
+    bool ready=visual_descriptors_ready(frame);
     if (ready) {
         MuscleEdit previous=*edit;
         *edit=(MuscleEdit){.native=*frame};
-        edit->present=find_lucia_visual_slots(copy,frame->count,edit->slots);
+        edit->present=find_lucia_visual_slots(visual_descriptors,frame->count,edit->slots);
         if (same_muscle_actor(&previous.native,frame)) {
             /* A rebuilt layout can carry the controls forward. Keep the
                old baseline for matching values so they are never reduced
@@ -268,9 +312,10 @@ static bool bind_muscle_layout(MuscleEdit *edit,const MuscleFrame *frame)
                     value!=target) continue;
                 bool same_slot=previous.slots[i]==edit->slots[i];
                 bool leg=i>=ThighFatMore && i<LegControlEnd;
+                bool pair_zero=same_store && !same_slot && value==0.f && carried_pair_zero(edit,&previous,i);
                 /* Zero in a different slot or store can be native neutral.
                    Wait for a positive baseline before adjusting that slot. */
-                if (leg && value==0.f && !(same_store && same_slot)) continue;
+                if (leg && value==0.f && !(same_store && same_slot) && !pair_zero) continue;
                 edit->baseline[i]=previous.baseline[i];
                 edit->restore[i]=previous.restore[i];
                 edit->applied[i]=previous.applied[i];
@@ -280,7 +325,7 @@ static bool bind_muscle_layout(MuscleEdit *edit,const MuscleFrame *frame)
                 bool carried_edit=(i<LuciaMuscles || leg || i==BreastSpacingMore || i==BreastSizeMore ||
                     (i==BreastSpacingLess && shape_field_set(ShapeSpacing)) ||
                     (i==BreastSizeLess && shape_field_set(ShapeSize))) && value!=0.f;
-                if (same_store && (carried_edit || same_slot)) {
+                if (same_store && (carried_edit || same_slot || pair_zero || (i==BreastHeightLess && value!=0.f))) {
                     edit->owned|=previous.owned&flag;
                     if (i==BreastHeightLess) edit->fixed_height=previous.fixed_height;
                 }
@@ -291,7 +336,6 @@ static bool bind_muscle_layout(MuscleEdit *edit,const MuscleFrame *frame)
                 edit->owned|=surviving_muscles;
         }
     }
-    HeapFree(GetProcessHeap(),0,copy);
     return ready;
 }
 
@@ -303,9 +347,14 @@ static bool write_visual_value(const MuscleFrame *frame,unsigned slot,float curr
     float observed=0;
     MEMORY_BASIC_INFORMATION region;
     if ((uintptr_t)address % sizeof(float) ||
+        native_muscle_owner(frame->handle)!=frame->owner ||
+        (FIELD(uintptr_t,frame->owner,8)&~(uintptr_t)15)!=(uintptr_t)frame->ped ||
+        FIELD(uint32_t,frame->ped,0x9c)!=frame->handle || ped_model(frame->ped)!=frame->model ||
+        muscle_store(frame->handle)!=frame->store ||
         !muscle_peek(frame->store+0xe8,&ready,sizeof(ready)) || ready!=0x0101 ||
         !muscle_peek(frame->store+0x68,&live_frame,sizeof(live_frame)) || live_frame!=frame->frame ||
         !muscle_peek(frame->store+0x70,&live_definition,sizeof(live_definition)) || live_definition!=frame->definition ||
+        FIELD(const MuscleDof *,live_definition,0)!=frame->dofs || FIELD(uint32_t,live_definition,0x30)!=frame->count ||
         !muscle_peek(address,&observed,sizeof(observed)) || observed!=current ||
         !VirtualQuery(address,&region,sizeof(region)) || region.State!=MEM_COMMIT ||
         region.Protect!=PAGE_READWRITE || region.RegionSize<sizeof(float) ||
@@ -494,77 +543,183 @@ static void log_local_shape_result(uint32_t handle,const char *area,const char *
 
 #include "lucia_fitness.h"
 
+/* All shape writes and releases run here on the existing title timer.
+   A loading/retiring actor holds only its own restoration record. */
+static const MuscleFrame *shape_identity(const ShapeActor *actor)
+{
+    return actor->muscle.native.ped ? &actor->muscle.native : &actor->fitness.native;
+}
+typedef struct {
+    unsigned count;
+    struct { uint8_t *store,*frame; ShapeActor *holder; } used[DisplaySlots+1];
+} ShapePass;
+
+/* Some previews borrow the player's storage, even across a viewpoint
+   switch. Don't adopt another actor's restore values or sample its frame. */
+static bool borrowed_shape(ShapePass *pass,ShapeActor *actor,const MuscleFrame *current,bool selected)
+{
+    for (unsigned i=0;i<pass->count;++i)
+        if (current->store==pass->used[i].store || current->frame==pass->used[i].frame)
+            return !selected || actor!=pass->used[i].holder;
+    if (!selected) return false;
+    pass->used[pass->count].holder=actor;
+    pass->used[pass->count].store=current->store;
+    pass->used[pass->count++].frame=current->frame;
+    if (shape_identity(actor)->store==current->store && (actor->muscle.owned || actor->fitness.owned)) return false;
+    for (unsigned i=0;i<ARRAYSIZE(shape_actors);++i) {
+        ShapeActor *other=&shape_actors[i];
+        if (other==actor || !(other->muscle.owned || other->fitness.owned)) continue;
+        const MuscleFrame *old=shape_identity(other);
+        if (old->store!=current->store && old->frame!=current->frame) continue;
+        if (native_muscle_owner(old->handle)!=old->owner ||
+            (FIELD(uintptr_t,old->owner,8)&~(uintptr_t)15)!=(uintptr_t)old->ped ||
+            FIELD(uint32_t,old->ped,0x9c)!=old->handle || ped_model(old->ped)!=old->model) continue;
+        uint8_t *store=muscle_store(old->handle),*frame=NULL;
+        if (store && (store==current->store || (muscle_peek(store+0x68,&frame,sizeof(frame)) &&
+            frame==current->frame))) {
+            pass->used[pass->count-1].holder=other;
+            return true;
+        }
+    }
+    return false;
+}
+static void update_shape_actor(ShapePass *pass,ShapeActor *actor,MuscleFrame current,bool selected,bool sample_allowed,ULONGLONG now)
+{
+    MuscleEdit *edit=&actor->muscle;
+    uint32_t handle=current.handle;
+    lucia_shape_active=actor->config;
+    bool settings_changed=shape_config_weights_changed();
+    if (!sample_allowed || !selected) actor->fitness.pending.groups=0;
+    MuscleRead status=current_muscle_frame(current.ped,current.owner,handle,&current);
+    if (status==MuscleActorMissing || (status==MuscleFrameReady &&
+        shape_identity(actor)->ped && !same_muscle_actor(shape_identity(actor),&current))) {
+        *actor=(ShapeActor){0};
+        return;
+    }
+    if (status!=MuscleFrameReady) {
+        actor->fitness.pending.groups=0;
+        if (selected && actor->muscles!=LuciaMuscles+2)
+            log_muscle_result(handle,"waiting-for-native-frame",0);
+        actor->muscles=LuciaMuscles+2;
+        return;
+    }
+    if (borrowed_shape(pass,actor,&current,selected)) {
+        actor->fitness.pending.groups=0;
+        return;
+    }
+    if (edit->native.ped && (!selected || settings_changed)) {
+        if (edit->owned && current.store==edit->native.store) {
+            if (!same_muscle_layout(&edit->native,&current) && !bind_muscle_layout(edit,&current)) return;
+            edit->native.frame=current.frame;
+            unsigned restored=apply_lucia_visual_frame(edit,false);
+            if (restored&LuciaMuscleMask)
+                log_muscle_result(handle,"released",__builtin_popcount(restored&LuciaMuscleMask));
+            unsigned breast=breast_shape_count(restored);
+            if (breast) log_local_shape_result(handle,"breast","released",breast,LuciaBreastControls);
+            if (restored&LuciaLegMask)
+                log_local_shape_result(handle,"legs","released",__builtin_popcount(restored&LuciaLegMask),LuciaLegControls);
+            if (edit->owned) return;
+        }
+        *edit=(MuscleEdit){0};
+        actor->reported=false;
+    }
+    actor->config=lucia_shape_active=lucia_shape_requested;
+    bool changed=selected && !same_muscle_layout(&edit->native,&current);
+    if (changed && !bind_muscle_layout(edit,&current)) return;
+    if (selected) edit->native.frame=current.frame;
+    if (changed && actor!=shape_actors) {
+        /* A copied appearance may already contain the exact relative edit.
+           Reuse only its computational baseline, never its restoration right. */
+        const MuscleEdit *main=&lucia_muscle_edit;
+        for (unsigned i=BreastSizeLess;i<=BreastHeightLess;++i) {
+            unsigned bit=1u<<i;
+            float value;
+            if ((edit->present&main->owned&bit) && !(edit->captured&bit) &&
+                read_muscle_value(edit,i,&value) && value==main->applied[i]) {
+                edit->baseline[i]=main->baseline[i];
+                edit->captured|=bit;
+            }
+        }
+    }
+    update_lucia_fitness(actor,&current,status,selected && !lucia_shape_active.muscle_disabled,
+                         sample_allowed && current.model==LUCIA_MODEL,now);
+    if (!selected) return;
+    unsigned applied=apply_lucia_visual_frame(edit,true);
+    unsigned muscles=__builtin_popcount(applied&LuciaMuscleMask);
+    unsigned breast=breast_shape_count(applied);
+    unsigned legs=__builtin_popcount(applied&LuciaLegMask);
+    if (!actor->reported || muscles!=actor->muscles || actor->disabled!=lucia_shape_active.muscle_disabled)
+        log_muscle_result(handle,lucia_shape_active.muscle_disabled ? "disabled" : "locked",muscles);
+    if (!actor->reported || breast!=actor->breast) log_local_shape_result(handle,"breast","selected",breast,LuciaBreastControls);
+    if (!actor->reported || legs!=actor->legs) log_local_shape_result(handle,"legs","selected",legs,LuciaLegControls);
+    actor->muscles=muscles;
+    actor->disabled=lucia_shape_active.muscle_disabled;
+    actor->breast=breast;
+    actor->legs=legs;
+    actor->reported=true;
+}
+
+static unsigned shape_slot(const MuscleFrame *key,unsigned first)
+{
+    unsigned free_slot=ARRAYSIZE(shape_actors);
+    for (unsigned i=first;i<ARRAYSIZE(shape_actors);++i) {
+        const MuscleFrame *old=shape_identity(&shape_actors[i]);
+        if (same_muscle_actor(old,key)) return i;
+        if (!old->ped && free_slot==ARRAYSIZE(shape_actors)) free_slot=i;
+    }
+    return free_slot;
+}
 static void update_lucia_muscle(uint8_t *ped,uint8_t *owner,uint32_t handle,bool selected,bool sample_allowed,ULONGLONG now)
 {
     static ULONGLONG next;
     static bool prior_selected;
     static uint32_t prior_handle;
-    static unsigned saved_result=LuciaMuscles+1;
-    static bool saved_disabled;
-    static unsigned saved_breast_result=LuciaBreastControls+1;
-    static unsigned saved_leg_result=LuciaLegControls+1;
     if (!native_muscle_entity || !native_muscle_owner) return;
     poll_lucia_shape_config(now);
-    bool settings_changed=shape_config_weights_changed();
-    if (!selected && !lucia_muscle_edit.native.ped && !lucia_fitness_edit.native.ped) {
-        lucia_shape_active=lucia_shape_requested;
-        return;
-    }
     if (selected==prior_selected && handle==prior_handle && now<next) return;
     prior_selected=selected;
     prior_handle=handle;
     next=now+250;
-
-    MuscleEdit *edit=&lucia_muscle_edit;
-    MuscleFrame current={.ped=ped,.owner=owner,.handle=handle};
-    if (edit->native.ped && (!selected || settings_changed || !same_muscle_actor(&edit->native,&current))) {
-        if (edit->owned) {
-            MuscleFrame old={0};
-            uint8_t *live_owner=native_muscle_owner(edit->native.handle);
-            if (live_owner==edit->native.owner) {
-                MuscleRead status=current_muscle_frame(edit->native.ped,live_owner,edit->native.handle,&old);
-                if (status==MuscleFrameWaiting) return;
-                if (status==MuscleFrameReady && old.store==edit->native.store) {
-                    if (!same_muscle_layout(&edit->native,&old) && !bind_muscle_layout(edit,&old)) return;
-                    edit->native.frame=old.frame;
-                    unsigned restored=apply_lucia_visual_frame(edit,false);
-                    if (restored&LuciaMuscleMask)
-                        log_muscle_result(old.handle,"released",__builtin_popcount(restored&LuciaMuscleMask));
-                    unsigned breast=breast_shape_count(restored);
-                    if (breast) log_local_shape_result(old.handle,"breast","released",breast,LuciaBreastControls);
-                    if (restored&LuciaLegMask)
-                        log_local_shape_result(old.handle,"legs","released",__builtin_popcount(restored&LuciaLegMask),LuciaLegControls);
-                    if (edit->owned) return;
-                }
-            }
+    ShapePass pass={0};
+    bool visited[ARRAYSIZE(shape_actors)]={0};
+    if (selected && ped && owner && native_muscle_owner(handle)==owner &&
+        (FIELD(uintptr_t,owner,8)&~(uintptr_t)15)==(uintptr_t)ped) {
+        MuscleFrame primary={.ped=ped,.owner=owner,.handle=handle,.model=ped_model(ped)};
+        unsigned slot=shape_slot(&primary,0);
+        if (slot==ARRAYSIZE(shape_actors)) goto release;
+        if (slot) {
+            ShapeActor saved=shape_actors[0];
+            shape_actors[0]=shape_actors[slot];
+            shape_actors[slot]=saved;
         }
-        *edit=(MuscleEdit){0};
-        saved_result=LuciaMuscles+1;
-        saved_breast_result=LuciaBreastControls+1;
-        saved_leg_result=LuciaLegControls+1;
+        visited[0]=true;
+        update_shape_actor(&pass,shape_actors,primary,true,sample_allowed,now);
+        BodyActor list[DisplaySlots];
+        AcquireSRWLockShared(&body_actors_lock);
+        memcpy(list,body_actors,sizeof(list));
+        ReleaseSRWLockShared(&body_actors_lock);
+        for (unsigned i=0;i<ARRAYSIZE(list);++i) {
+            BodyActor *a=&list[i];
+            if (!a->ped || a->ped==ped || a->handle==handle) continue;
+            uint8_t *other=native_muscle_owner(a->handle);
+            if (!other || (FIELD(uintptr_t,other,8)&~(uintptr_t)15)!=(uintptr_t)a->ped ||
+                FIELD(uint32_t,a->ped,0x9c)!=a->handle || ped_model(a->ped)!=a->model ||
+                !selected_body_actor(a->ped,other+WardrobeViewOffset)) continue;
+            MuscleFrame key={.ped=a->ped,.owner=other,.handle=a->handle,.model=a->model};
+            slot=shape_slot(&key,1);
+            if (!slot || slot==ARRAYSIZE(shape_actors)) continue;
+            visited[slot]=true;
+            update_shape_actor(&pass,&shape_actors[slot],key,true,false,now);
+        }
     }
-    lucia_shape_active=lucia_shape_requested;
-    MuscleRead status=selected ? current_muscle_frame(ped,owner,handle,&current) : MuscleActorMissing;
-    update_lucia_fitness(&current,status,selected && !lucia_shape_active.muscle_disabled,sample_allowed,now);
-    if (!selected) return;
-    if (status!=MuscleFrameReady) {
-        if (saved_result!=LuciaMuscles+2) log_muscle_result(handle,"waiting-for-native-frame",0);
-        saved_result=LuciaMuscles+2;
-        return;
+release:
+    for (unsigned i=0;i<ARRAYSIZE(shape_actors);++i) {
+        if (visited[i]) continue;
+        ShapeActor *actor=&shape_actors[i];
+        MuscleFrame key=*shape_identity(actor);
+        if (!key.ped) continue;
+        if (native_muscle_owner(key.handle)!=key.owner) *actor=(ShapeActor){0};
+        else update_shape_actor(&pass,actor,key,false,false,now);
     }
-    bool changed=!same_muscle_layout(&edit->native,&current);
-    if (changed && !bind_muscle_layout(edit,&current)) return;
-    edit->native.frame=current.frame;
-    unsigned applied=apply_lucia_visual_frame(edit,true);
-    unsigned muscles=__builtin_popcount(applied&LuciaMuscleMask);
-    unsigned breast=breast_shape_count(applied);
-    unsigned legs=__builtin_popcount(applied&LuciaLegMask);
-    if (muscles!=saved_result || saved_disabled!=lucia_shape_active.muscle_disabled)
-        log_muscle_result(handle,lucia_shape_active.muscle_disabled ? "disabled" : "locked",muscles);
-    if (breast!=saved_breast_result) log_local_shape_result(handle,"breast","selected",breast,LuciaBreastControls);
-    if (legs!=saved_leg_result) log_local_shape_result(handle,"legs","selected",legs,LuciaLegControls);
-    saved_result=muscles;
-    saved_disabled=lucia_shape_active.muscle_disabled;
-    saved_breast_result=breast;
-    saved_leg_result=legs;
+    lucia_shape_active=shape_identity(shape_actors)->ped ? shape_actors[0].config : lucia_shape_requested;
 }

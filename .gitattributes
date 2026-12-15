@@ -1,8 +1,4 @@
-*.zip binary
-*.ico binary
+* -text
 *.png binary
-*.sha256 text eol=lf
-src/** -text
-installer/** -text
-使用说明.txt -text
-功能速查.md -text
+*.ico binary
+*.zip binary

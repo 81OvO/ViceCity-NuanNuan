@@ -1,54 +1,31 @@
-# 罪城暖暖工作台
+# 罪城暖暖工作台 · 独立版 v1.0.0
 
-[GitHub 仓库](https://github.com/81OvO/ViceCity-NuanNuan) · [下载发布包](https://github.com/81OvO/ViceCity-NuanNuan/releases)
+[GitHub 仓库](https://github.com/81OvO/ViceCity-NuanNuan) · [下载 v1.0.0](https://github.com/81OvO/ViceCity-NuanNuan/releases/tag/v1.0.0) · [ZIP 直链](https://github.com/81OvO/ViceCity-NuanNuan/releases/download/v1.0.0/NuanNuan-v1.0.0.zip) · [SHA-256](https://github.com/81OvO/ViceCity-NuanNuan/releases/download/v1.0.0/NuanNuan-v1.0.0.zip.sha256)
 
-[查看五个功能区的 12 张高清截图](docs/screenshots/README.md)
+Windows x64 离线剧情人物外观工具。可以采集附近人物、分享脸模、试妆与收藏、调整发型、体型、整体倍率和肤色。
 
-![粉紫色海岸主题和五个工作台页面](preview.png)
+**第一次使用**请下载 `NuanNuan-v1.0.0.zip` 和 `NuanNuan-v1.0.0.zip.sha256` 校验文件。GitHub 自动生成的 Source code 压缩包用于阅读源码。**已经装过旧版**请先读[换版指南](换版指南.md)，保留原包、安装记录和个人资料，切勿直接叠装。
 
-为 Windows 版 VODKA 运行环境准备的非官方人物外观工具，仅供离线剧情模式使用。支持换脸、体型、肤色、实时试妆、收藏、抓妆和防花妆。按住 Z 后再按鼠标右键采集目标。
+## 运行要求
 
-**[功能速查与游戏快捷键](功能速查.md)**　·　**[给 AI 助手的部署指南](AI-DEPLOY.md)**
+准备可从 `mods` 加载原生 DLL 的兼容 Windows 宿主（如具备该能力的 VODKA 环境）和自己合法持有的 Xbox 1.0.2.1（1794606036）游戏。
 
-**v1.0.0-preview.10** 将 Windows Runner 框架更新到官方 ScriptHook VI 0.7.0，沿用 preview.9 的工作台及体型、发型保持功能。已装旧版的玩家可用新版 NuanNuan.exe 选择原运行目录，点「安装 / 升级」。从标准 preview.9 升级时，管理器只列出需要替换的框架文件，确认后保留备份。
+独立版将工作台功能集成到一份运行库，无需另装 ScriptHook VI、ViceHook、ASI 插件或 Everyone Is Mandy。仍需 Windows 系统库、.NET Framework 4.8 和 Windows PowerShell 5.1。包内不含游戏、宿主、存档或私人素材。游戏 EXE 仅用于定位和校验，不能单独充当 Windows 宿主。
 
-## 安装
+## 三步安装
 
-1. 先准备独立的 [VODKA 运行目录](https://git.gtahub.st/skuza/vodka) 和自己合法持有的游戏。首版适配 VODKA 0.7.0 指定构建及 Xbox 1.0.2.1。
-2. 从 [Releases](https://github.com/81OvO/ViceCity-NuanNuan/releases) 获取通过校验的预览包及 SHA-256，完整解压到可写目录。请下载以 NuanNuan 开头的 ZIP。详细步骤和支持的文件摘要见[使用说明](使用说明.txt)。
-3. 运行 NuanNuan.exe，拖入 vodka.exe、vodka-launcher.exe、game_scarlett_master.exe 或其目录。分开存放时，可同时拖入宿主和游戏 EXE，顺序不限。若与启动器配置不一致，管理器会保留选择并提示核对。游戏原件只读。
-4. 包中提供 ScriptHook VI 0.7.0 Windows Runner、工作台、原生模块、对应源码和许可。另需 [MandyWave 的 Everyone Is Mandy 0.1.0](https://viper-mods.com/mods/everyone-is-mandy) 原始插件。已有兼容插件会自动识别。从 preview.2 开始，缺少插件时点「官网下载」，管理器将从 VIper 官网获取原版 DLL 并校验。离线时点「选 DLL」导入。
-5. 退出游戏、启动器和工作台，点「安装 / 升级」后打开工作台。首次使用先选内置模板并应用。请保留便携管理工具，便于升级或逐次撤销。
+1. 按[使用说明](使用说明.md)核对 ZIP 摘要，完整解压到游戏和宿主目录以外的可写文件夹。关闭工作台、游戏和启动器，运行解压根目录的 `NuanNuan.exe`。
+2. 「运行目录」选宿主根目录，例如 `vodka.exe` 所在文件夹。「游戏目录」选含 `game_scarlett_master.exe` 的文件夹，也可直接拖入该游戏主程序。拖入文件夹只填运行目录。
+3. 点「重新检查」，首次安装应列出九项。核对后点「安装 / 修复」，再次检查显示「已就绪」再点「打开工作台」。保留完整包供日后修复和撤销。管理器不会启动游戏。
 
-不包含游戏文件、宿主、个人配置或存档。安装成功仅表示文件和构建校验通过。游戏内效果仍需在对应环境验证。
+窗口标题分别为「罪城暖暖工作台 · 独立版 v1.0.0 管理器」和「罪城暖暖工作台 · 独立版 v1.0.0」。管理器不自动寻找目录或认证宿主版本。「已就绪」只说明文件和安装记录通过检查。原生加载、剧情识别、实际画面、性能和存档影响仍需在相应环境中验证。
 
-## 分享脸模
+## 使用与维护
 
-1. **发给朋友**　在「换脸与回退」选择内置模板、个人模板或带入采集记录。调整好妆容后，点「导出另存为…」，把保存的单个 .txt 文件发给对方。
-2. **收到文件**　打开「换脸与回退」→「导入文件…」，选择收到的 .txt。确认草稿后点「保存为模板」，取一个新名字。要在游戏中使用，先退出游戏再点「应用换脸」。
+[功能速查与按键](功能速查.md) · [旧预览版截图（仅供参考）](https://github.com/81OvO/ViceCity-NuanNuan/blob/v1.0.0/docs/screenshots/README.md) · [使用说明](使用说明.md) · [迁移与回退](换版指南.md) · [自动化部署](AI-DEPLOY.md) · [更新记录](CHANGELOG.md)
 
-文件包含当前脸模的部件、发型与草稿中的腮红、眼影和唇妆选择。临时实时试妆、独立的体型和肤色设置、个人模板库与采集历史不会随文件发送。文件名对收件人可见。旧版玩家可复制文件全文，在换脸页点「从剪贴板粘贴」。
+**所有基于 LARP 的分支理论上都可以适配。** 其他分支仍须分别验证加载方式与运行时行为，见[分支适配指南](AI-DEPLOY.md#larp)。请保留版本和角色校验。反馈问题时，请附发布标签、宿主版本、操作步骤和脱敏后的提示。请勿上传游戏文件、存档、采集记录或完整日志。
 
-## 体型与发型保持
+## 源码与许可
 
-开启自定义体型后，过场、切到同伴视角和商店预览时，工作台会尝试让露西亚沿用已保存的体型与肌肉设置。无需重新保存，按 **Page Up** 可开关。无法确认角色归属或资源还没加载好时，可能暂时显示默认体型。已做离线模拟，实际画面与引擎时序仍待验证。
-
-从 preview.4 开始，使用带发型的模板时，换装和剧情切换会优先保留模板发型。按 **Home** 切回原生发型。理发店仍可预览剪发和染色。
-
-**若要回退到 preview.8 或更早版本**，请先在当前工作台处理需要撤销的换脸或调色。preview.9 与 preview.10 的撤销记录格式相同。升级与撤销条件见[使用说明](使用说明.txt)第二节。
-
-## 作者预设
-
-在「体型调整」的「外观存档」中选「作者预设 · 暖白短发」，点「载入草稿」再「应用并保存」。配合「短发造型师」脸模和「暖白」肤色即可复现整套搭配。三项可单独使用，升级不会替你切换。
-
-## 其他 LARP 分支
-
-**所有基于 LARP 的分支理论上都可以适配。** 当前发布包只对使用说明列出的 VODKA 0.7.0 和 Xbox 1.0.2.1 构建做过离线验证。其他分支请把[分支适配指南](AI-DEPLOY.md#larp)交给自己的 AI，在独立副本里完成适配和验证。请勿直接改名套用或关闭版本校验。
-
-## 开源与维护
-
-本项目作者拥有版权的部分按 [GNU GPL v3.0](LICENSE)（GPL-3.0-only）开源，包括[工作台界面与图标生成代码](src/UI)、[脚本和内置模板](src/Studio)、[原生模块](src/Native)中的自研代码、[管理器](installer)、测试和发布工具。文件已有更宽授权的，保留原授权，包括 GPL-3.0-or-later。第三方组件、数据、商标和游戏内容的权利归各自权利人。第三方许可见[源码说明](src/README.md)和包内 Source 目录。
-
-[从源码构建](src/README.md) · [维护和自动发布](MAINTAINING.md) · [反馈问题](https://github.com/81OvO/ViceCity-NuanNuan/issues)
-
-本地先验证，再同步到仓库。GitHub Actions 通过 Windows 构建、功能测试和整包校验后才发布新预览版。从 preview.7 开始，玩家可以通过单个 .txt 文件分享脸模。
+仓库和发行 ZIP 的 [Source](Source/README.md) 均提供配套源码和构建说明。工作台自研部分采用 [GPL-3.0-only](LICENSE)。MandyLarpRuntime 和 ScriptHook VI 衍生代码保留各自 GPL-3.0-or-later 声明。第三方代码及资料分别遵循原许可，详见[原生模块与来源](Source/Native/README.md)、[MinHook 与 HDE](Source/Native/MINHOOK-LICENSE.txt)、[Kerosene](Source/Native/KEROSENE-LICENSE.txt)、[体型控制署名](Source/Native/runtime/source/LUCIA-MUSCLE-NOTICES.md)和 [工具链许可](Source/Native/toolchain)。

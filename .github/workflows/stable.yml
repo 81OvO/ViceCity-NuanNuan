@@ -1,0 +1,35 @@
+name: Publish verified v1.0.0 once
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: github.repository == '81OvO/ViceCity-NuanNuan' && github.event.before == 'dd469912eb6632cafb2e35569e5b4964527002c8' && startsWith(github.event.head_commit.message, 'Publish 罪城暖暖工作台 v1.0.0 独立版')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact package, source and installation manifest
+        shell: pwsh
+        run: |
+          $zip = 'release/NuanNuan-v1.0.0.zip'
+          if ((Get-FileHash $zip).Hash -ne '0B57CC7B7115121AF8A80A66F7D31EC0231AC18C87DF98B084B192CC1801951D') { throw 'Unexpected package' }
+          ./verify.ps1
+      - name: Publish a new stable release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = 'release/NuanNuan-v1.0.0.zip'
+          $tag = 'v1.0.0'
+          $tags = gh api "repos/$env:GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref'
+          if ($LASTEXITCODE -ne 0 -or $tags -contains "refs/tags/$tag") { throw 'Tag exists or check failed' }
+          gh release create $tag $zip "$zip.sha256" --target $env:GITHUB_SHA --latest --title '罪城暖暖工作台 v1.0.0 · 独立版' --notes-file release/notes.md
+          if ($LASTEXITCODE -ne 0) { throw 'Release failed' }
+
+

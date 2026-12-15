@@ -1,56 +1,66 @@
-$ErrorActionPreference='Stop'
-$tag=(Get-Content "$PSScriptRoot/release/version.txt" -Raw).Trim()
-if($tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$'){throw 'Bad preview tag'}
-$file="NuanNuan-$tag.zip"
-$p="$PSScriptRoot/release/$file"
-if((Get-Content "$p.sha256" -Raw).Trim() -cne "$((Get-FileHash $p).Hash)  $file"){throw 'Bad SHA256'}
-$guide=Get-Content "$PSScriptRoot/AI-DEPLOY.md" -Raw -Encoding utf8
-$hash=(Get-FileHash $p).Hash
-foreach($required in ("$"+"version = '$tag'"),("$"+"expected = '$hash'"),"releases/tag/$tag)"){
- if(!$guide.Contains($required)){throw "AI deployment guide is stale. Expected $required"}
+# SPDX-License-Identifier: GPL-3.0-only
+# PowerShell 7. Read the ZIP in memory without executing any payload.
+param([string]$Zip = "$PSScriptRoot/release/NuanNuan-v1.0.0.zip")
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+function Read-Hashes([string[]]$Lines) {
+    $map = @{}
+    foreach ($line in $Lines) {
+        if (!$line) { continue }
+        if ($line -cnotmatch '^([A-F0-9]{64})  ([^\\:]+)$') { throw "Malformed entry $line" }
+        $map.Add($Matches[2], $Matches[1])
+    }
+    return $map
 }
-$project='https://github.com/81OvO/ViceCity-NuanNuan'
-foreach($doc in 'README.md','使用说明.txt','功能速查.md','AI-DEPLOY.md','MAINTAINING.md','docs/screenshots/README.md','src/README.md','src/Native/README.md','release/notes.md'){
- $text=Get-Content -LiteralPath "$PSScriptRoot/$doc" -Raw -Encoding utf8
- foreach($url in $project,"$project/releases"){
-  if($text -cnotmatch ([regex]::Escape($url)+'(?=[\s)>]|$)')){throw "Missing GitHub link in $doc ($url)"}
- }
+function Confirm-Map($Actual, $Expected) {
+    if ($Actual.Count -ne $Expected.Count) { throw "Entry count $($Actual.Count) vs $($Expected.Count)" }
+    foreach ($key in $Expected.Keys) {
+        if ($Actual[$key] -cne $Expected[$key]) { throw "Mismatch $key" }
+    }
 }
-$zip=[IO.Compression.ZipFile]::OpenRead($p)
-try{
- $all=@{}
- foreach($e in $zip.Entries){
-  $n=$e.FullName
-  if($n -match '(^/|\\|:|(^|/)\.{1,2}(/|$)|//|(^|/)(game-input|saves|cache|logs)(/|$)|(^|/)(vodka(-launcher)?\.exe|game_scarlett_master\.exe|viper_everyone_is_mandy\.dll|trainer\.asi|hello_engine\.asi|menu_demo\.asi|launcher-config\.json)$|\.(log|cfg|pdb|bak|tmp)$)' -or $all.ContainsKey($n)){throw "Invalid entry $n"}
-  if($n -notmatch '^(NuanNuan\.exe|使用说明\.txt|功能速查\.md|SHA256SUMS\.txt|(Framework|Source|Studio)/.+)$'){throw "Unexpected file $n"}
-  $stream=$e.Open()
-  try{$all[$n]=(Get-FileHash -InputStream $stream).Hash}finally{$stream.Dispose()}
- }
- foreach($name in 'NuanNuan.exe','使用说明.txt','Studio/人物工作台/VodkaStudio.exe','Studio/人物版本/Studio/MandyLarpRuntime.dll','Studio/mods/MandyLarpRuntime.dll','Framework/ScriptHookVI.dll','Framework/1794606036.json','Framework/xinput1_4.dll','Framework/shvi_crash.exe','Source/ScriptHookVI/LICENSE','Source/Native/COPYING','Source/Native/runtime/source/runtime.c'){
-  if(!$all.ContainsKey($name)){throw "Missing $name"}
- }
- . "$PSScriptRoot/tools/BundleInputs.ps1"
- $inputs=Get-BundleInputs
- if ($all.Count -ne ($inputs.Count+2)){throw 'Unexpected ZIP entries'}
- foreach($name in $inputs.Keys){if($all[$name] -cne $inputs[$name]){throw "Wrong or missing input $name"}}
- if ((Get-FileHash "$PSScriptRoot/LICENSE").Hash -cne $all['Source/COPYING']){throw 'License drift'}
- # A deployment contains two private copies of one Studio build.
- $runtimeHash=$all['Studio/mods/MandyLarpRuntime.dll']
- if($runtimeHash -cne $all['Studio/人物版本/Studio/MandyLarpRuntime.dll']){throw 'Studio archive differs from active runtime'}
- function Read-BundleText([string]$name){
-   $reader=[IO.StreamReader]::new($zip.GetEntry($name).Open())
-   try{return $reader.ReadToEnd()}finally{$reader.Dispose()}
- }
- if((Read-BundleText 'Studio/人物版本/roles.json' | ConvertFrom-Json).Studio -cne $runtimeHash){throw 'Studio build not registered'}
- if(!(Read-BundleText 'Studio/人物工作台/Palette.ps1').Contains('$studioPaletteHash = '''+$runtimeHash+'''')){throw 'Palette build differs from Studio'}
- $reader=[IO.StreamReader]::new($zip.GetEntry('SHA256SUMS.txt').Open())
- try{$all.Remove('SHA256SUMS.txt')
- while(!$reader.EndOfStream){
-  $line=$reader.ReadLine()
-  if($line -cnotmatch '^([0-9A-F]{64})  (.+)$' -or $all[$Matches[2]] -cne $Matches[1]){throw "Bad entry $line"}
-  $all.Remove($Matches[2])
- }
- if($all.Count){throw "Unlisted entry"}
- }finally{$reader.Dispose()}
- "Verified $file ($($zip.Entries.Count) files)"
-}finally{$zip.Dispose()}
+$outside = Read-Hashes (Get-Content -LiteralPath "$Zip.sha256")
+Confirm-Map @{([IO.Path]::GetFileName($Zip))=(Get-FileHash -LiteralPath $Zip).Hash} $outside
+$expected = Read-Hashes (Get-Content "$PSScriptRoot/release/installed.sha256")
+if ($expected.Count -ne 10) { throw 'Manager plus nine files expected' }
+$payload = Read-Hashes (Get-Content "$PSScriptRoot/Source/Release-Studio.sha256")
+if ($payload.Count -ne 9) { throw 'Expected nine payload entries' }
+$binding = Get-Content "$PSScriptRoot/Source/Manager/Manifest.cs" -Raw
+foreach ($name in $payload.Keys) {
+    $key = "Studio/$name"
+    if ($expected[$key] -cne $payload[$name] -or !$binding.Contains(('@"' + $key.Replace('/','\') + '","' + $payload[$name] + '"'))) { throw "Binding $name" }
+}
+$source = @{}
+foreach ($dir in 'Source') {
+    foreach ($file in Get-ChildItem "$PSScriptRoot/$dir" -Force -Recurse -File) {
+        $name = [IO.Path]::GetRelativePath($PSScriptRoot,$file.FullName).Replace('\','/')
+        $hash = (Get-FileHash -LiteralPath $file.FullName).Hash
+        $expected.Add($name,$hash)
+        if ($dir -eq 'Source' -and $name -ne 'Source/SHA256SUMS.txt') { $source.Add($name.Substring(7),$hash) }
+    }
+}
+Confirm-Map $source (Read-Hashes (Get-Content "$PSScriptRoot/Source/SHA256SUMS.txt"))
+foreach ($name in 'README.md','使用说明.md','换版指南.md','功能速查.md','CHANGELOG.md','AI-DEPLOY.md','LICENSE') {
+    $expected.Add($name,(Get-FileHash -LiteralPath "$PSScriptRoot/$name").Hash)
+}
+$zipFile = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $Zip).Path)
+try {
+    $actual = @{}
+    $inner = $null
+    foreach ($entry in $zipFile.Entries) {
+        $name = $entry.FullName
+        $stream = $entry.Open()
+        try {
+            if ($name -ceq 'SHA256SUMS.txt' -and $null -eq $inner) {
+                $reader = [IO.StreamReader]::new($stream)
+                try { $inner = Read-Hashes ($reader.ReadToEnd() -split '\r?\n') } finally { $reader.Dispose() }
+            } else {
+                if ($expected.Keys -cnotcontains $name) { throw "Unexpected entry $name" }
+                $actual.Add($name,(Get-FileHash -InputStream $stream).Hash)
+            }
+        } finally { $stream.Dispose() }
+    }
+    Confirm-Map $actual $expected
+    Confirm-Map $actual $inner
+    Write-Output "OK v1.0.0 / $($actual.Count) checked files + SHA256SUMS.txt / $($source.Count) source entries / 9 payload files + manager"
+} finally { $zipFile.Dispose() }
+

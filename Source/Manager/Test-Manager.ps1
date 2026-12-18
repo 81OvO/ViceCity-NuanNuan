@@ -11,7 +11,7 @@ $log=Join-Path $folder 'ManagerPolicyTests.log'
 foreach($path in @($test,$log)){
     if([IO.File]::Exists($path)){throw "Output already exists. Choose a new -OutDir: $path"}
 }
-$inputs=@('Versions.cs','Mirror.cs','Install.cs','Manifest.cs','StudioManagerTests.cs','InstallTests.cs') |
+$inputs=@('Versions.cs','Vise.cs','Mirror.cs','Install.cs','Manifest.cs','StudioManagerTests.cs','InstallTests.cs') |
     ForEach-Object { Join-Path $PSScriptRoot $_ }
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $before=Get-FileHash -LiteralPath $inputs -Algorithm SHA256

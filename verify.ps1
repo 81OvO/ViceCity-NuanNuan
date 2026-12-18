@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # PowerShell 7. Read the ZIP in memory without executing any payload.
-param([string]$Zip = "$PSScriptRoot/release/NuanNuan-v1.0.0.zip")
+param([string]$Zip = "$PSScriptRoot/release/NuanNuan-v1.0.1.zip")
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 function Read-Hashes([string[]]$Lines) {
@@ -61,6 +61,6 @@ try {
     }
     Confirm-Map $actual $expected
     Confirm-Map $actual $inner
-    Write-Output "OK v1.0.0 / $($actual.Count) checked files + SHA256SUMS.txt / $($source.Count) source entries / 9 payload files + manager"
+    Write-Output "OK v1.0.1 / $($actual.Count) checked files + SHA256SUMS.txt / $($source.Count) source entries / 9 payload files + manager"
 } finally { $zipFile.Dispose() }
 

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.IO;
 using System.IO.MemoryMappedFiles;
@@ -38,8 +39,10 @@ internal static class StudioTests
             VerifyScaleSelector(DataDir(fixtures, "scale-selector"), first);
             VerifyReader(DataDir(fixtures, "reader"));
             VerifyLookCapture(fixtures);
+            VerifySnapshotMakeupRecovery(fixtures);
             VerifyLiveMakeup();
             VerifyPreselection(fixtures);
+            VerifyTrialGate();
             VerifyMakeupGuard();
             VerifyCommand(fixtures);
             VerifyPaletteCommand(fixtures);
@@ -95,6 +98,12 @@ internal static class StudioTests
         Require(FaceImport.Parse(first).Config() == First, "038 captured JSON");
         Require(FaceImport.Parse(stylist).Config() == Stylist, "stylist captured JSON with unrelated non-default states");
         Require(FaceImport.Parse(firstReport).Config() == First, "038 Chinese report");
+        const string item = "\n散件  部件 0x12345678  状态 未知";
+        const string hint = "\n    目录提示  主表·示例";
+        Require(FaceImport.Parse(firstReport + item + hint).Config() == First, "ignore display hint after item only");
+        Reject(hint + "\n" + firstReport, "orphan hint");
+        Reject(firstReport + item + hint + hint, "duplicate hint");
+        Reject(firstReport + item + "\n    目录提示  head=12345678", "unknown hint format");
         Require(FaceImport.Parse(stylistReport).Config() == Stylist, "stylist Chinese report");
         Require(FaceImport.FromPerson(Snapshots.Capture(stylist)).Config() == Stylist, "selected capture route");
         Require(FaceImport.Parse("\uFEFF\n" + First.ToLowerInvariant()).Config() == First, "canonical normalization");
@@ -431,8 +440,74 @@ internal static class StudioTests
         Console.WriteLine("PASS reader: lock without enumeration, stale/ambiguous data, switched session and exclusive requests.");
     }
 
+    private static void VerifySnapshotMakeupRecovery(string fixtures)
+    {
+        var now = new DateTimeOffset(2026, 12, 16, 12, 0, 0, TimeSpan.Zero);
+        const string sid = "2026-12-16T11:59:40.000Z";
+        const string id = "NPC-000015", model = "0x88A5307E98ED8A22";
+        var lip = new Dictionary<string,object> { {"kind","kit"}, {"kit","0xAABB0001"}, {"item_id","0xAABB0001"},
+            {"category","0x9F7CE58F"}, {"state","0x44E21C90"}, {"state_status","known"} };
+        var loose = new Dictionary<string,object> { {"kind","part"}, {"item_id","0xAB673625"} };
+        var eye = new Dictionary<string,object>(lip);
+        eye["category"] = "0xF87BA513";
+        var row = new Dictionary<string,object> { {"schema_version",1},{"live",false},{"target_source","nearby_request"},{"appearance_source","metaped_live"},
+            {"appearance_status","captured"},{"appearance_parts_complete",true},{"session_id",sid},{"npc_id",id},
+            {"model_key",model},{"request_id","full-snapshot-synthetic"},{"captured_at",now.AddSeconds(-3).ToString("o")},
+            {"observed_at",now.AddSeconds(-3).ToString("o")},{"appearance_items",new object[] {lip,loose,eye}} };
+        Func<NpcLook> read = () => LookRequest.ReadSnapshotOverlay(row,sid,id,model,now,now.AddSeconds(1));
+        var look = read();
+        Require(look != null && look.Overlay && look.Layers.Length == 1 && look.Layers[0].Category == "0x9F7CE58F",
+            "fresh same-target snapshot recovers only an independently typed lipstick layer");
+        row["npc_id"] = "NPC-000016"; Require(read() == null, "snapshot different donor refused"); row["npc_id"] = id;
+        row["session_id"] = "2026-12-16T11:59:41Z"; Require(read() == null, "snapshot different session refused"); row["session_id"] = sid;
+        row["model_key"] = "0x88A5307E98ED8A23"; Require(read() == null, "snapshot different model refused"); row["model_key"] = model;
+        row["appearance_parts_complete"] = false; Require(read() == null, "incomplete snapshot refused"); row["appearance_parts_complete"] = true;
+        row["captured_at"] = now.AddSeconds(-11).ToString("o"); Require(read() == null, "stale snapshot refused"); row["captured_at"] = now.AddSeconds(-3).ToString("o");
+        row["observed_at"] = now.AddSeconds(1).ToString("o"); Require(read() == null, "newer observation refused"); row["observed_at"] = now.AddSeconds(-3).ToString("o");
+        lip["state"] = "0x13627DC6"; Require(read() == null, "non-base styling never downgraded"); lip["state"] = "0x44E21C90";
+        row["appearance_items"] = new object[] {lip,lip}; Require(read() == null, "duplicate category refused");
+        row["appearance_items"] = new object[] {loose,eye}; Require(read() == null, "loose IDs and eye caps are not makeup");
+        string directory = Path.Combine(fixtures, "makeup-overlay-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var json = new System.Web.Script.Serialization.JavaScriptSerializer();
+        var source = new Person { Id = id, Session = sid, Key = model };
+        var stampBefore = DateTimeOffset.UtcNow.AddSeconds(-1).ToString("o");
+        row["captured_at"] = stampBefore;
+        row["observed_at"] = stampBefore;
+        row["appearance_items"] = new object[] {lip,loose,eye};
+        File.WriteAllText(Path.Combine(directory, "latest.json"), json.Serialize(row), new UTF8Encoding(false));
+        var request = new LookRequest(directory, source, "nearby");
+        var token = File.ReadAllLines(Path.Combine(directory, "makeup-request.txt"))[3];
+        var after = DateTimeOffset.UtcNow.ToString("o");
+        File.WriteAllText(Path.Combine(directory, "makeup-result.json"), json.Serialize(new {
+            schema_version = 1, kind = "makeup", appearance_source = "metaped_live", appearance_status = "none",
+            session_id = sid, npc_id = id, model_key = model, mode = "nearby", request_id = token,
+            captured_at = after, observed_at = after, appearance_items = new object[0]
+        }), new UTF8Encoding(false));
+        NpcLook recovered;
+        string message;
+        Require(request.Poll(directory, DateTimeOffset.UtcNow, out recovered, out message) &&
+            recovered != null && recovered.Overlay && recovered.Layers.Length == 1,
+            "a matched dedicated zero-layer reply tries the fresh full snapshot without modifying the game");
+        Console.WriteLine("PASS snapshot makeup recovery: 11 checks");
+    }
+
+
+
     private static void VerifyLookCapture(string fixtures)
     {
+        var scanTime = DateTimeOffset.UtcNow;
+        const string sameSession = "2026-12-14T00:00:00.000Z";
+        var scanJson = new System.Web.Script.Serialization.JavaScriptSerializer();
+        Func<DateTimeOffset, string, Nearby> scanAt = (time, session) => Snapshots.Scan(
+            scanJson.Serialize(new { schema_version = 1, session_id = session, observed_at = time.ToString("o"),
+                status = "ready", radius_m = 30, npcs = new object[0] }));
+        Require(MainWindow.LookScanFailure(scanAt(scanTime.AddSeconds(-5), sameSession), scanTime, sameSession) == null,
+            "a same-session scan exactly five seconds old remains accepted");
+        Require(MainWindow.LookScanFailure(scanAt(scanTime.AddMilliseconds(-5001), sameSession), scanTime, sameSession).Contains("已过期"),
+            "an old scan in the same session is blocked as stale rather than session changed");
+        Require(MainWindow.LookScanFailure(scanAt(scanTime, "2026-12-14T01:00:00.000Z"), scanTime, sameSession).Contains("会话已变化"),
+            "a fresh scan in a different session is blocked as changed");
         string path = Path.Combine(fixtures, "look-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(path);
         string result = Path.Combine(path, "makeup-result.json");
@@ -465,6 +540,8 @@ internal static class StudioTests
                 File.WriteAllText(result, bad);
                 Require(request.Poll(path, DateTimeOffset.UtcNow, out look, out info) && look == null, "invalid capture or failure does not import");
             }
+            File.WriteAllText(result, json.Replace("captured\"", "partial\""));
+            Require(request.Poll(path, DateTimeOffset.UtcNow, out look, out info) && look != null && !look.Overlay, "partial status with verified absences preserves whole-look semantics");
             File.WriteAllText(result, json.Replace("false", "true").Replace("captured\"", "partial\""));
             Require(request.Poll(path, DateTimeOffset.UtcNow, out look, out info) && look.Choices().All(x => x.Overlay),
                 "unverified parts cannot trigger removal of missing layers");
@@ -576,6 +653,34 @@ internal static class StudioTests
         }
     }
 
+    private static void VerifyTrialGate()
+    {
+        Func<ulong, ulong, bool, ulong, LiveMakeupStatus> seen = (s, t, r, m) =>
+            new LiveMakeupStatus(1, s, t, r, true, 0, m);
+        var gate = new MakeupTrialGate();
+        var existing = seen(1, 2, true, 4);
+        gate.Observe(existing);
+        Require(gate.CanRestore(existing) && !gate.CanPreview(MakeupTrialMode.Pieces, existing) &&
+            !gate.CanPreview(MakeupTrialMode.Whole, existing), "shared restore point of unknown origin fails closed");
+        gate.Submitted(MakeupTrialMode.Whole, 5, true);
+        gate.Observe(seen(1, 3, false, 5));
+        var different = seen(1, 3, false, 5);
+        gate.Observe(different, LiveMakeupResult.Restored);
+        Require(!gate.CanPreview(MakeupTrialMode.Pieces, different) &&
+            !gate.CanPreview(MakeupTrialMode.Whole, different), "a changed target cannot authorize a restore receipt");
+        var clean = seen(2, 4, false, 0);
+        gate.Observe(clean);
+        Require(gate.CanPreview(MakeupTrialMode.Pieces, clean) && gate.CanPreview(MakeupTrialMode.Whole, clean),
+            "a new verified host session starts with the preexisting makeup untouched");
+        gate.Submitted(MakeupTrialMode.Pieces, 6);
+        gate.Lost();
+        var uncertain = seen(2, 4, false, 6);
+        gate.Observe(uncertain);
+        Require(!gate.CanPreview(MakeupTrialMode.Pieces, uncertain) && !gate.CanPreview(MakeupTrialMode.Whole, uncertain),
+            "disconnected in-flight trial does not unlock another trial");
+        Console.WriteLine("PASS trial gate unknown startup, mismatched restore target, verified restart and lost acknowledgement");
+    }
+
     private static void VerifyPreselection(string fixtures)
     {
         using (MemoryMappedFile map = MemoryMappedFile.CreateNew(null, 320))
@@ -584,9 +689,25 @@ internal static class StudioTests
             var controls = Descendants(panel).ToArray();
             Func<string, ComboBox> field = name => controls.OfType<ComboBox>().Single(c => c.AccessibleName == name);
             Func<string, Button> button = text => controls.OfType<Button>().Single(c => c.Text == text);
-            ComboBox native = field("原生套妆"), looks = field("妆容候选与收藏"), scope = field("试妆与收藏范围");
-            Button apply = button("立即试妆"), preview = button("预览所选"), restore = button("恢复试妆前妆容");
-            Button next = button("下一套"), previous = button("上一套");
+            ComboBox native = field("原生套妆"), looks = field("妆容候选与收藏");
+            Button apply = button("试用原生套妆"), preview = button("预览勾选部位"),
+                whole = button("预览抓取整妆"), restore = button("恢复试妆前妆容");
+            Button next = button("下一条候选"), previous = button("上一条候选");
+            CheckBox lip = controls.OfType<CheckBox>().Single(c => c.AccessibleName == "选择妆层：唇妆");
+            CheckBox eye = controls.OfType<CheckBox>().Single(c => c.AccessibleName == "选择妆层：眼影");
+            TextBox search = controls.OfType<TextBox>().Single(c => c.AccessibleName == "搜索原生套妆");
+            Button clear = button("清空搜索");
+            search.Text = "Sunset Blush";
+            Require(native.Items.OfType<MakeupCatalogChoice>().Single().Number == 63 && !apply.Enabled,
+                "native search can find an English name with no game write");
+            search.Text = "未命名";
+            Require(native.Items.OfType<MakeupCatalogChoice>().Select(x => x.Number).SequenceEqual(new[] {66, 67, 68, 69}),
+                "all four hash-only catalog entries stay explicitly unnamed");
+            search.Text = "not-a-catalog-preset";
+            Require(native.Items.OfType<MakeupCatalogChoice>().Count() == 0 && !apply.Enabled, "no match does not select stale preset");
+            clear.PerformClick();
+            Require(search.Text.Length == 0 && native.Items.OfType<MakeupCatalogChoice>().Count() == 69,
+                "clear search restores all 69 choices in one picker");
             native.SelectedIndex = 69;
             Require(native.Enabled && native.Items.Count == 70 && !apply.Enabled && !restore.Enabled,
                 "all 69 native looks are selectable without a game; no write actions");
@@ -596,20 +717,69 @@ internal static class StudioTests
             engine.Write(40, 1);
             Require(panel.RefreshFixture().Contains("可先选妆") && native.Enabled && !apply.Enabled && !restore.Enabled,
                 "legacy V2 publishes no target; deny restore even with orphaned restore flag");
-            Func<string, NpcLook> look = id => new NpcLook(id, new[] {
-                new LookLayer("0x83973CBA", id == "A" ? "0xAABB0002" : "0xAABB0003", "0xA91C77914AB32D95") }, false, false);
+            // File-based grab reply -> normal parser -> real selector button -> test host.
+            string grabPath = Path.Combine(fixtures, "candidate-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(grabPath);
+            Func<string, bool, NpcLook> capture = (id, readable) => {
+                var donor = new Person { Id = id == "A" ? "NPC-000014" : "NPC-000016",
+                    Session = "2026-12-14T00:00:00.000Z", Key = "0x88A5307E98ED8A22" };
+                var grab = new LookRequest(grabPath, donor, "nearby");
+                string token = File.ReadAllLines(Path.Combine(grabPath, "makeup-request.txt"))[3];
+                string stamp = DateTimeOffset.UtcNow.ToString("o");
+                string kit = readable ? id == "A" ? "0xAABB0002" : "0xAABB0003" : "0xF87BA513";
+                var wire = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new {
+                    schema_version = 1, kind = "makeup", mode = "nearby", npc_id = donor.Id,
+                    model_key = donor.Key, session_id = donor.Session, request_id = token,
+                    observed_at = stamp, captured_at = stamp, appearance_status = "partial",
+                    appearance_source = "metaped_live", unverified_layers = true,
+                    appearance_items = new[] { new { category = readable ? "0x9F7CE58F" : "0x378AD10C",
+                        kind = "kit", kit = kit, item_id = kit, state_status = "known", state = "0x44E21C90" } }
+                });
+                string reply = Path.Combine(grabPath, "makeup-result.json");
+                File.WriteAllText(reply, wire);
+                NpcLook found;
+                string info;
+                Require(grab.Poll(grabPath, DateTimeOffset.UtcNow, out found, out info), "matching grab receipt");
+                if (!readable) {
+                    Require(found == null, "unknown/eye mask kit cannot become a candidate");
+                    File.WriteAllText(reply, wire.Replace("partial", "none"));
+                    Require(grab.Poll(grabPath, DateTimeOffset.UtcNow, out found, out info) && found == null &&
+                        info.Contains("未识别到可单独应用的妆层"), "empty recognized-layer report is explicit");
+                    foreach (var reason in new[] {
+                        new[] { "妆容套件未通过实时校验，请稍后再试。", "读取到了妆容套件" },
+                        new[] { "无法确认目标距离，请稍后再试。", "无法确认目标距离" },
+                        new[] { "arbitrary host text must not escape", "未能读取可信妆层" }
+                    }) {
+                        string failed = wire.Replace("partial", "unavailable").Insert(1, "\"appearance_message\":\"" + reason[0] + "\",");
+                        File.WriteAllText(reply, failed);
+                        Require(grab.Poll(grabPath, DateTimeOffset.UtcNow, out found, out info) && found == null &&
+                            info.Contains(reason[1]) && (reason[0] != "arbitrary host text must not escape" ||
+                                !info.Contains(reason[0])), "capture failures are distinguished but never imported");
+                    }
+                    return null;
+                }
+                Require(found != null && found.Overlay && found.Choices().Single().Scope == "仅唇妆",
+                    "unverified grabs are overlay-only");
+                return new NpcLook(id, found.Layers, found.Overlay, false);
+            };
+            capture("A", false);
+            capture("B", false);
+            Require(looks.Items.OfType<NpcLook>().Count() == 0 && !preview.Enabled && engine.ReadInt32(48) == 0,
+                "rejected grabs do not select, add or submit a candidate");
+            Func<string, NpcLook> look = id => capture(id, true);
             panel.AcceptLook(look("A"));
             panel.AcceptLook(look("B"));
             previous.PerformClick();
-            Require(looks.Enabled && scope.Enabled && next.Enabled && !preview.Enabled && ((NpcLook)looks.SelectedItem).Name == "A",
-                "candidate navigation and scopes available with no target");
+            Require(looks.Enabled && lip.Enabled && lip.Checked && !eye.Enabled && next.Enabled && !preview.Enabled &&
+                !whole.Enabled && ((NpcLook)looks.SelectedItem).Name == "A",
+                "candidate navigation and supported checkboxes available with no target");
             native.SelectedIndex = 69;
-            scope.SelectedIndex = 1;
             engine.Write(44, 10);
             Require(panel.RefreshFixture().Contains("暂不可控") && !preview.Enabled && !apply.Enabled,
                 "paused without verified target never allows queueing");
             engine.Write(32, 202UL);
-            Require(panel.RefreshFixture().Contains("15 秒") && apply.Enabled && preview.Enabled && restore.Enabled,
+            engine.Write(40, 0);
+            Require(panel.RefreshFixture().Contains("15 秒") && preview.Text == "排队预览勾选部位" && apply.Enabled && preview.Enabled && !restore.Enabled,
                 "verified pause enables an explicit request");
             var paused = client.ReadStatus(LiveMakeupConnection.GetTickCount64());
             next.PerformClick();
@@ -629,8 +799,10 @@ internal static class StudioTests
                 "reconnection preserves selection without submitting");
             native.SelectedIndex = 1;
             looks.SelectedIndex = 1;
-            scope.SelectedIndex = 1;
-            Require(engine.ReadInt32(48) == 0, "online dropdown selection does not submit");
+            lip.Checked = false;
+            Require(!preview.Enabled && engine.ReadInt32(48) == 0, "no selected layer cannot send");
+            lip.Checked = true;
+            Require(engine.ReadInt32(48) == 0, "online selection or checking does not submit");
             engine.Write(44, 10);
             next.PerformClick();
             Require(engine.ReadInt32(48) == 0, "pause between update and step never silently queues");
@@ -639,11 +811,101 @@ internal static class StudioTests
             Require(engine.ReadInt32(48) == 1 && engine.ReadUInt32(88) == 0xD7286217 && engine.ReadUInt64(72) == 202 &&
                 !apply.Enabled && !preview.Enabled && panel.RefreshFixture().Contains("等待确认"), "explicit queued native request");
             engine.Write(44, 0);
+            engine.Write(40, 1);
             ReplyLiveFixture(engine, 0, engine.ReadUInt64(56));
-            Require(panel.RefreshFixture().Contains("已在游戏中应用") && apply.Enabled, "confirmed native application");
+            Require(panel.RefreshFixture().Contains("游戏返回已应用") && apply.Enabled && !preview.Enabled && restore.Enabled,
+                "native Apply activates Whole and blocks captured parts");
             previous.PerformClick();
-            Require(engine.ReadInt32(48) == 1 && engine.ReadInt32(52) == 3, "active game previous/next still previews immediately");
-            Require(panel.CanClose() && engine.ReadInt32(48) == 4, "close cancels unclaimed preview");
+            Require(engine.ReadInt32(48) != 1, "active candidate navigation does not implicitly apply");
+            preview.PerformClick();
+            Require(engine.ReadInt32(48) != 1, "cannot overlay a part on top of a deliberate active whole look");
+            restore.PerformClick();
+            Require(engine.ReadInt32(48) == 1 && !apply.Enabled && !preview.Enabled && !restore.Enabled,
+                "only Restore is sent, and no trial is possible while restore is in flight");
+            engine.Write(40, 0);
+            ReplyLiveFixture(engine, 1, engine.ReadUInt64(56));
+            Require(panel.RefreshFixture().Contains("游戏返回已恢复试妆前妆容") && apply.Enabled && preview.Enabled,
+                "confirmed same-target restore opens the gate for other mode");
+            // The fixture owns the simulated state; these are not rendering assertions.
+            uint original = 0xAABB0001, simulated = original;
+            foreach (string id in new[] { "A", "B" }) {
+                looks.SelectedItem = looks.Items.OfType<NpcLook>().Single(x => x.Name == id);
+                lip.Checked = true;
+                Require(!whole.Enabled, "unverified partial captures cannot apply the whole look");
+                preview.PerformClick();
+                uint expected = id == "A" ? 0xAABB0002U : 0xAABB0003U;
+                Require(engine.ReadInt32(48) == 1 && engine.ReadInt32(52) == 4 &&
+                    engine.ReadUInt32(88) == 1 && engine.ReadUInt32(128) == expected &&
+                    engine.ReadUInt32(132) == 0x9F7CE58F && engine.ReadUInt64(136) == 0x88A5307E98ED8A22UL && !preview.Enabled,
+                    "explicit candidate button sends selected overlay, not native preset");
+                byte[] entered = new byte[96];
+                engine.ReadArray(128, entered, 0, 96);
+                Require(entered.Skip(16).All(x => x == 0), "no other layer submitted");
+                engine.WriteArray(224, entered, 0, 96);
+                simulated = engine.ReadUInt32(128);
+                engine.Write(40, 1);
+                ReplyLiveFixture(engine, 0, engine.ReadUInt64(56));
+                string applied = panel.RefreshFixture();
+                Require(simulated == expected && applied.Contains("游戏返回已应用「" + id) &&
+                    applied.Contains("请在画面中核对") && restore.Enabled && preview.Enabled && !apply.Enabled && !whole.Enabled,
+                    "candidate receipt is not a visual result; overlay blocks all whole entry points");
+            }
+            restore.PerformClick();
+            Require(engine.ReadInt32(48) == 1 && engine.ReadInt32(52) == 2 &&
+                engine.ReadUInt32(88) == 0 && simulated == 0xAABB0003U,
+                "restore does not submit either candidate");
+            simulated = original;
+            engine.Write(40, 0);
+            ReplyLiveFixture(engine, 1, engine.ReadUInt64(56));
+            Require(panel.RefreshFixture().Contains("游戏返回已恢复试妆前妆容") &&
+                !restore.Enabled && simulated == 0xAABB0001U, "original-state restore receipt");
+            panel.AcceptLook(new NpcLook("Two verified parts", new[] {
+                new LookLayer("0x9F7CE58F", "0xAABB0011", "0x88A5307E98ED8A22"),
+                new LookLayer("0x8CBFFD53", "0xAABB0012", "0x88A5307E98ED8A22")
+            }, false, false));
+            Require(whole.Enabled && !preview.Enabled && eye.Enabled && lip.Enabled && !eye.Checked && !lip.Checked,
+                "verified whole and explicit layer selection are separate actions");
+            eye.Checked = true;
+            lip.Checked = true;
+            preview.PerformClick();
+            Require(engine.ReadInt32(48) == 1 && engine.ReadInt32(52) == 4 && engine.ReadUInt32(88) == 2 &&
+                engine.ReadUInt32(132) == 0x8CBFFD53 && engine.ReadUInt32(148) == 0x9F7CE58F,
+                "checking every available part still sends Overlay, not Set or a native catalog ID");
+            byte[] multiPayload = new byte[96];
+            engine.ReadArray(128, multiPayload, 0, 96);
+            engine.WriteArray(224, multiPayload, 0, 96);
+            engine.Write(40, 1);
+            ReplyLiveFixture(engine, 0, engine.ReadUInt64(56));
+            panel.RefreshFixture();
+            Require(preview.Enabled && !whole.Enabled && !apply.Enabled && restore.Enabled,
+                "same-mode multiple parts remain selectable; both whole routes blocked");
+            whole.PerformClick();
+            apply.PerformClick();
+            Require(engine.ReadInt32(48) != 1, "cannot cover active parts with any complete look");
+            restore.PerformClick();
+            ReplyLiveFixture(engine, (int)LiveMakeupResult.LoadFailed, engine.ReadUInt64(56));
+            Require(panel.RefreshFixture().Contains("无法确认当前试妆") && !whole.Enabled && !preview.Enabled && !apply.Enabled &&
+                restore.Enabled, "failed restore blocks every new trial but can be retried");
+            restore.PerformClick();
+            engine.Write(40, 0);
+            ReplyLiveFixture(engine, 1, engine.ReadUInt64(56));
+            panel.RefreshFixture();
+            lip.Checked = false;
+            whole.PerformClick();
+            Require(engine.ReadInt32(48) == 1 && engine.ReadInt32(52) == 3 && engine.ReadUInt32(88) == 2,
+                "whole NPC look deliberately sends Set independent of the layer checkboxes");
+            engine.ReadArray(128, multiPayload, 0, 96);
+            engine.WriteArray(224, multiPayload, 0, 96);
+            engine.Write(40, 1);
+            ReplyLiveFixture(engine, 0, engine.ReadUInt64(56));
+            panel.RefreshFixture();
+            Require(!preview.Enabled && whole.Enabled && apply.Enabled && restore.Enabled,
+                "captured whole Set and native Whole share the same interlock against pieces");
+            engine.Write(56, engine.ReadUInt64(56) ^ 1UL);
+            Require(panel.RefreshFixture().Contains("无法确认当前试妆") && !whole.Enabled && !preview.Enabled &&
+                !apply.Enabled && restore.Enabled, "an unknown shared request marker fails closed");
+            Console.WriteLine("PASS dedicated capture/unknown-mask rejection/candidate A/B and restore, isolated UI + simulated host");
+            Console.WriteLine("PASS native search/clear, 65 named plus four unnamed, one/multi/all-layer Overlay, deliberate whole Set");
             Console.WriteLine("PASS offline selection, legacy and extended V2 reasons, verified pause, no implicit queue, resume, confirmation and navigation");
         }
     }
@@ -1019,7 +1281,7 @@ internal static class StudioTests
             var catalog = field("原生套妆");
             catalog.SelectedIndex = 69;
             Require(catalog.Items.Count == 70 && catalog.Enabled && catalog.SelectedIndex == 69 &&
-                new[] { "只抓妆容", "采集所选外观", "预览所选", "立即试妆", "恢复试妆前妆容" }.All(text =>
+                new[] { "只抓妆容", "采集所选外观", "预览勾选部位", "预览抓取整妆", "试用原生套妆", "恢复试妆前妆容" }.All(text =>
                     !controls.OfType<Button>().Single(x => x.Text == text).Enabled), "no live actions without a heartbeat");
         }
         Require(old.Read().Single().Name == "旧版", "main profile preserved");

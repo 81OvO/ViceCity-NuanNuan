@@ -25,13 +25,15 @@ public static class Install
         internal readonly string Current;
         readonly Func<string,bool> legacy;
         internal readonly Scope PreviousRetained;
-        internal Scope(string current, Func<string,bool> legacy, Scope previousRetained = null)
+        internal readonly Dictionary<string,string> RetainedFiles;
+        internal Scope(string current, Func<string,bool> legacy, Scope previousRetained = null, Dictionary<string,string> retainedFiles = null)
         {
             if (current == null || !Regex.IsMatch(current, @"\A[A-F0-9]{64}\z"))
                 throw new ArgumentException("工作台安装记录指纹无效。");
             Current = current;
             this.legacy = legacy;
             PreviousRetained = previousRetained;
+            RetainedFiles = retainedFiles ?? Manifest.Files;
         }
 
         internal bool Accepts(string header)
@@ -212,9 +214,11 @@ public static class Install
         {
             int pos = all.IndexOf('\n');
             string header = pos < 0 ? "" : all.Substring(0,pos);
-            bool previous = scope.PreviousRetained != null && scope.PreviousRetained.Accepts(header);
-            var plan = Parse(all, previous ? scope.PreviousRetained : scope);
-            var manifest = previous ? Versions.PreviousFiles : Manifest.Files;
+            var matched = scope;
+            while (matched.PreviousRetained != null && !matched.Accepts(header))
+                matched = matched.PreviousRetained;
+            var plan = Parse(all, matched);
+            var manifest = matched.RetainedFiles;
             if (plan.Undo || plan.Id != 1 || plan.Files.Count != 9 || manifest.Count != 9)
                 throw new IOException("保留资料的安装记录不完整，请使用原版管理器核对。");
             foreach (var row in plan.Files)

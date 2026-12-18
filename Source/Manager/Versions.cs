@@ -50,6 +50,19 @@ internal static class Versions
         return stored == id + "|" + TextDigest(String.Join("\n",id,historical,originalGame,suffix));
     }
 
+    // v1.0.0 retained metadata only.
+    internal static readonly Dictionary<string,string> Release100 = new Dictionary<string,string>{
+{@"Studio\人物版本\roles.json","06B68FA4B3A4D8FC216CF424125DA6A31ADB453EB2CD0461A044F0066A3C3F1A"},
+{@"Studio\人物版本\Studio\NuanNuanRuntime.dll","CC5CC06279289D434F8EE266C0E73BA100581B711883AAA62C5E7B4387F597B7"},
+{@"Studio\人物版本\NuanNuan038Palette.ps1","776A87928A3B057D572DCD42901B1D7820A583F0AFCC643B80EC441069EE81E1"},
+{@"Studio\人物版本\NuanNuanRole.Common.ps1","A341CAA8BBCB335DDA2E6A7D19A603A48C8895C765D510DD841B3BE4F35231F2"},
+{@"Studio\人物工作台\Apply.ps1","D2834BB5FCBEFD6D77519D1231AF9EB399EBDC483895E0CE94D5C9DBD70F23F5"},
+{@"Studio\人物工作台\Palette.ps1","CC676F1862EC1CF13FFA57EADF034364C72078002EB3A2CE32CF7872C540D903"},
+{@"Studio\人物工作台\Studio.Common.ps1","70A60373A5AD96AC3352671714B2548CF0BE7653F291CCB7BF151F80635595E9"},
+{@"Studio\人物工作台\NuanNuanStudio.exe","3253494BBFF6C05348309EE76E5EECE04581D3F8718231C4E489AD28DB3A0C63"},
+{@"Studio\mods\NuanNuanRuntime.dll","CC5CC06279289D434F8EE266C0E73BA100581B711883AAA62C5E7B4387F597B7"},
+};
+
     // NN-006. Only use the old nine-file digest to verify retained metadata.
     // Active history, pending operations and payload writes use Manifest.Files.
     internal static readonly Dictionary<string,string> PreviousFiles = new Dictionary<string,string> {
@@ -69,7 +82,7 @@ internal static class Versions
     {
         if (String.IsNullOrWhiteSpace(h) || String.IsNullOrWhiteSpace(g) || Manifest.Files.Count != 9)
             throw new InvalidDataException("缺少工作台目录、游戏目录或九项组件清单。");
-        return ForManifest(h, g, Manifest.Files, ForManifest(h, g, PreviousFiles, null));
+        return ForManifest(h, g, Manifest.Files, ForManifest(h, g, Release100, ForManifest(h, g, PreviousFiles, null)));
     }
 
     static Install.Scope ForManifest(string h, string g, Dictionary<string,string> files, Install.Scope previous)
@@ -77,7 +90,7 @@ internal static class Versions
         string payload = String.Join("\n", files.OrderBy(k => k.Key, StringComparer.Ordinal)
             .Select(k => k.Key + "|" + k.Value));
         string suffix = String.Join("\n", h.ToUpperInvariant(),g.ToUpperInvariant(),payload);
-        return new Install.Scope(TextDigest(suffix), stored => ReadNN2(stored,suffix), previous);
+        return new Install.Scope(TextDigest(suffix), stored => ReadNN2(stored,suffix), previous, files);
     }
 
     internal sealed class Probe : IDisposable

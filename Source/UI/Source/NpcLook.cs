@@ -24,6 +24,48 @@ internal sealed class LookRequest
         token = Snapshots.WriteRequest(directory, source, mode);
     }
 
+    // An explicit ordinary appearance capture can corroborate a zero-layer reply.
+    // Never merge a different donor, assume a variant's state, or clear unobserved slots.
+    internal static NpcLook ReadSnapshotOverlay(Dictionary<string, object> snapshot, string session,
+        string id, string model, DateTimeOffset start, DateTimeOffset reply)
+    {
+        object raw, complete;
+        if (!Snapshots.IsVersionOne(snapshot) ||
+            Snapshots.Text(snapshot, "appearance_source") != "metaped_live" ||
+            Snapshots.Text(snapshot, "appearance_status") != "captured" ||
+            Snapshots.Text(snapshot, "target_source") != "nearby_request" ||
+            !snapshot.TryGetValue("appearance_parts_complete", out complete) || !Equals(complete, true) ||
+            Snapshots.Text(snapshot, "session_id") != session || Snapshots.Text(snapshot, "npc_id") != id ||
+            Snapshots.Hex(snapshot, "model_key", 16) != model ||
+            String.IsNullOrWhiteSpace(Snapshots.Text(snapshot, "request_id")) ||
+            !snapshot.TryGetValue("appearance_items", out raw) || !(raw is object[])) return null;
+        DateTimeOffset at = Snapshots.Timestamp(snapshot, "captured_at");
+        DateTimeOffset seen = Snapshots.Timestamp(snapshot, "observed_at");
+        // A completed full capture immediately before the explicit makeup request only.
+        if (at < start.AddSeconds(-10) || at > start || at > reply ||
+            seen < at.AddSeconds(-1) || seen > start) return null;
+        var rows = (object[])raw;
+        if (rows.Length == 0 || rows.Length > 512) return null;
+        var layers = new List<LookLayer>();
+        foreach (var v in rows) {
+            var row = v as Dictionary<string, object>;
+            string category = Snapshots.Hex(row, "category", 8);
+            if (!LookLayer.Categories.Contains(category)) continue;
+            string kit = Snapshots.Hex(row, "kit", 8);
+            if (Snapshots.Text(row, "kind") != "kit" ||
+                Snapshots.Text(row, "state_status") != "known" ||
+                Snapshots.Hex(row, "item_id", 8) != kit ||
+                Snapshots.Hex(row, "state", 8) != "0x44E21C90") return null;
+            try { layers.Add(new LookLayer(category, kit, model)); }
+            catch (FormatException) { return null; }
+        }
+        if (layers.Count == 0) return null;
+        try { return new NpcLook(id + "  ·  外观快照补读", layers, true, false); }
+        catch (FormatException) { return null; }
+    }
+
+
+
     internal bool Poll(string directory, DateTimeOffset now, out NpcLook look, out string message)
     {
         look = null;
@@ -44,12 +86,27 @@ internal sealed class LookRequest
         }
         string status = Snapshots.Text(row, "appearance_status");
         switch (status) {
-            case "none": message = Id + " 没有可抓取的妆容。"; return true;
+            case "none":
+                look = mode == "nearby" && Snapshots.Text(row, "appearance_source") == "metaped_live" ? ReadSnapshotOverlay(Snapshots.Object(Snapshots.Read(Path.Combine(directory, "latest.json"), 65536)),
+                    session, Id, model, start, stamp) : null;
+                message = look == null
+                    ? Id + " 未识别到可单独应用的妆层。可先用附近列表采集同一 NPC 的外观，十秒内再点只抓妆容。"
+                    : "专用抓妆未识别妆层；已从这次同目标外观补读可验证的分项，其他妆层保留。";
+                return true;
             case "expired": message = "抓妆请求已过期，请重新选择目标。"; return true;
             case "target_lost": message = "目标已失效，请重新选择附近人物。"; return true;
             case "out_of_range": message = "人物已超出扫描范围，请靠近再试。"; return true;
             case "ambiguous": message = "目标妆层存在冲突，未加入候选。"; return true;
-            case "unavailable": message = "未能读取可信妆层，请稍后重试。"; return true;
+            case "unavailable":
+                switch (Snapshots.Text(row, "appearance_message")) {
+                    case "无法确认目标距离，请稍后再试。":
+                        message = "抓妆时无法确认目标距离，请靠近并重新选中目标。"; break;
+                    case "妆容套件未通过实时校验，请稍后再试。":
+                        message = "读取到了妆容套件，但未通过实时校验；未加入候选。"; break;
+                    default:
+                        message = "未能读取可信妆层，未加入候选；请重新抓妆。"; break;
+                }
+                return true;
             case "captured": case "partial": break;
             default: message = "抓妆失败，请确认读取器版本与目标。"; return true;
         }

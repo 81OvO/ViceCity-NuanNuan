@@ -32,6 +32,12 @@ internal sealed class FaceImport
     private static readonly Regex PresetLine = new Regex(@"^采集时间\s+[0-9]{4}-[0-9]{2}-[0-9]{2}\s+[0-9]{2}:[0-9]{2}:[0-9]{2}\s+装备预设\s+(" + H8 + ")$", RegexOptions.CultureInvariant);
     private static readonly Regex DetailLine = new Regex(
         @"^(\S+)(?:\s+Kit\s+(" + H8 + @"))?(?:\s+部件\s+(" + H8 + @"))?\s+状态\s+(" + H8 + @"|未知)(?:\s+类别\s+(" + H8 + "))?$", RegexOptions.CultureInvariant);
+    // Some capture reports include one display-only hint immediately after an item.
+    // Catalog names can differ between machines and must never supply face fields.
+    private static readonly Regex CatalogHint = new Regex(
+        @"^目录提示  (?:缺少物品编号|名称未知|替代编号有歧义|手机壳，略过|多包，需包号|包号不符|未归类|" +
+        @"(?:主表·(?:包号未核实·)?|扩展·包号(?:相符|未核实)·)\S[^\p{Cc}]*)" +
+        @"(?:（包号证据不足，已忽略）)?$", RegexOptions.CultureInvariant);
     private static readonly Regex ReportMetadata = new Regex(
         @"^(?:临时编号\s+[\w-]+\s+距离\s+(?:[0-9]+(?:[.,][0-9]+)? m|未知|—)(?:\s+来源\s+[\w .·/\-]+)?|" +
         @"模型尺度\s+(?:[01]\.[0-9]{3}×|未知)\s+实例尺度\s+(?:[01]\.[0-9]{3}×|未知)|" +
@@ -122,7 +128,11 @@ internal sealed class FaceImport
     private static FaceImport FromReport(string[] lines)
     {
         var result = new FaceImport();
+        bool afterItem = false;
         foreach (string line in lines) {
+            bool isHint = afterItem && CatalogHint.IsMatch(line);
+            afterItem = false;
+            if (isHint) continue;
             Match model = ModelLine.Match(line);
             if (model.Success) {
                 result.Set(0, model.Groups[1].Value);
@@ -137,6 +147,7 @@ internal sealed class FaceImport
 
             Match kit = DetailLine.Match(line);
             if (!kit.Success) throw new FormatException("采集报告包含未识别或缺失的行。请复制一份完整记录。");
+            afterItem = kit.Groups[3].Success;
             string name = kit.Groups[1].Value;
             string category = kit.Groups[5].Value;
             string key = kit.Groups[2].Value;

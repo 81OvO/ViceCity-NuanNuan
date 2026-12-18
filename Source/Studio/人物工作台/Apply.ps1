@@ -203,9 +203,9 @@ function Invoke-StudioAction {
     # Rebind only completed face undo records from the known compatible older runtimes.
     # Rebind this in-memory copy after checking the active runtime and applied bytes.
     # Recovery still validates both transaction snapshots against the current build.
-    if ($before.Hash -ceq 'CC5CC06279289D434F8EE266C0E73BA100581B711883AAA62C5E7B4387F597B7' -and
+    if ($before.Hash -ceq '2B02F8243A7E76B415EDDCE9111BD5AEF3DE49C03CF145B44343B00E0BC73C5E' -and
         $restore.Hash -is [string] -and (
-            $restore.Hash.Equals('1FFB694534589B21384D4243EFF5D55CDBAED9D695FC64695587A705708CCA64') -or $restore.Hash.Equals('FEF98F178CB7A2FD7E4F6BD6675BEFD54D2EB2CD79078FAB6594206A3A3A7668') -or $restore.Hash.Equals('360E2FA697B8AAC173F64001102FAB35D6110182D2E79FE8B4FFD3AABC021388') -or $restore.Hash.Equals('15E5A5DBC02DCE3DCDF6FFB2B1D17949D84E57CDA32965572AC4BB01A2146A46') -or $restore.Hash.Equals('9C693D7B8F71C0F9986FE265D72F98BC1B7EF182B0FE3A5288B4FFAC49F10824') -or
+            $restore.Hash.Equals('CC5CC06279289D434F8EE266C0E73BA100581B711883AAA62C5E7B4387F597B7') -or $restore.Hash.Equals('1FFB694534589B21384D4243EFF5D55CDBAED9D695FC64695587A705708CCA64') -or $restore.Hash.Equals('FEF98F178CB7A2FD7E4F6BD6675BEFD54D2EB2CD79078FAB6594206A3A3A7668') -or $restore.Hash.Equals('360E2FA697B8AAC173F64001102FAB35D6110182D2E79FE8B4FFD3AABC021388') -or $restore.Hash.Equals('15E5A5DBC02DCE3DCDF6FFB2B1D17949D84E57CDA32965572AC4BB01A2146A46') -or $restore.Hash.Equals('9C693D7B8F71C0F9986FE265D72F98BC1B7EF182B0FE3A5288B4FFAC49F10824') -or
             $restore.Hash.Equals('F2270170F758A44B4CD53A55A38023ABB8F5CFE47D373DB01508D8FA5D2D1DB7') -or
             $restore.Hash.Equals('067E14317EFF746A1B31F5172094448F5C837888C8FF56D72A6C970F6DE48D70') -or
             $restore.Hash.Equals('66B440155D865C451D400DF12CA904B3876AB4B4E2F8BC295FCF3E86759FD2FF') -or
@@ -258,7 +258,7 @@ try {
         $runtimeGate = Open-StudioGate -Path $activeDll
         try {
             $roles = Read-StudioRoles -ManifestPath (Join-Path $bundle 'roles.json')
-            if (!$roles.Contains('Studio') -or $roles['Studio'] -cne 'CC5CC06279289D434F8EE266C0E73BA100581B711883AAA62C5E7B4387F597B7') {
+            if (!$roles.Contains('Studio') -or $roles['Studio'] -cne '2B02F8243A7E76B415EDDCE9111BD5AEF3DE49C03CF145B44343B00E0BC73C5E') {
                 throw '工作台运行库与本版清单不符。'
             }
             Confirm-StudioGate -Gate $runtimeGate -Expected $roles['Studio']

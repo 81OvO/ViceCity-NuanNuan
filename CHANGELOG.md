@@ -1,6 +1,14 @@
 # 更新记录
 
-[GitHub 仓库](https://github.com/81OvO/ViceCity-NuanNuan) · [下载 v1.0.0](https://github.com/81OvO/ViceCity-NuanNuan/releases/tag/v1.0.0) · [换版指南](换版指南.md)
+[GitHub 仓库](https://github.com/81OvO/ViceCity-NuanNuan) · [下载 v1.0.1](https://github.com/81OvO/ViceCity-NuanNuan/releases/tag/v1.0.1) · [换版指南](换版指南.md)
+
+## v1.0.1 · 2026-12-18
+
+- **脸模粘贴**　带部件目录提示的完整采集报告现在可以直接粘贴。仍会检查记录状态、字段和部件，拒绝拼接内容与孤立提示。
+- **试妆**　抓取的妆容可逐条切换，分开预览勾选部位和整妆。原生套妆支持按名称或编号搜索。试妆与恢复共用确认流程，等待结果时会阻止重复提交。
+- **管理器**　新增可选 VISE 与 Modmee 的文件配套校验。支持 VISE 0.5.2 配 Modmee 0.35.2，以及 VISE 0.6.2 配 Modmee 0.36.4。无需安装这些组件，发布包不含其程序。核验通过仅说明文件匹配。
+
+升级前请保留旧包，按[换版指南](换版指南.md)用原管理器逐层撤销。若 v1.0.0 遇到外部加载器冲突，请先处理冲突再撤销。
 
 ## v1.0.0 · 首个独立正式版
 

@@ -3,6 +3,7 @@
 // replaced by the two test peers created by Test-LiveRelease.ps1.
 using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Windows.Forms;
 using System.Diagnostics;
@@ -68,7 +69,7 @@ static class Acceptance {
                 var grid=Field<DataGridView>(read,"PeopleGrid");
                 var grab=Field<Button>(read,"Grab");var request=Field<Button>(read,"Request");
                 var take=Field<Button>(read,"UseSelection");
-                var preview=Field<Button>(looks,"preview"); var restore=Field<Button>(panel,"restore");
+                var parts=Field<Button>(looks,"preview"); var preview=Field<Button>(looks,"previewWhole"); var restore=Field<Button>(panel,"restore");
                 var feedback=Field<Label>(panel,"feedback");
                 var picker=Field<ComboBox>(panel,"picker");
                 Check(!preview.Enabled&&!restore.Enabled&&picker.Items.Count==70,"no preconnected controls, original 69 makeup sets");
@@ -77,20 +78,29 @@ static class Acceptance {
                 grab.PerformClick();Check(!request.Enabled&&!grab.Enabled,"makeup-only request locks both buttons"); reader.Step("tick");
                 Until(()=>tabs[2].Checked,"reader click imports makeup into preview page");
                 Check(!File.Exists(hist)&&!File.Exists(Path.Combine(sandbox,"NuanNuanNpcReader","latest.json")),"makeup-only avoids history and full record");
-                var summary=Field<Label>(looks,"summary").Text;
-                Check(!preview.Enabled&&!restore.Enabled&&summary.Contains("腮红")&&summary.Contains("眼线")&&summary.Contains("唇妆"),"unconnected capture accepted three layers, preview disabled");
+                var checks=Field<CheckBox[]>(looks,"layerChecks");
+                var available=checks.Where(c=>c.Enabled).Select(c=>c.Text).ToArray();
+                Check(!parts.Enabled&&!preview.Enabled&&!restore.Enabled&&checks.All(c=>!c.Checked)
+                    &&available.Length==3&&available.Contains("腮红")&&available.Contains("眼线")&&available.Contains("唇妆"),
+                    "unconnected capture accepted three layers without selecting parts");
                 var mmf=MemoryMappedFile.OpenExisting(@"Local\NuanNuanLiveMakeupV2_"+makeup.Pid,MemoryMappedFileRights.ReadWrite);
                 var conn=Activator.CreateInstance(a.GetType("LiveMakeupConnection"),All,null,new object[]{makeup.Pid,mmf,null,null},null);
                 panel.GetType().GetField("connection",All).SetValue(panel,conn);
                 panel.GetType().GetField("reconnectAt",All).SetValue(panel,0UL);
                 makeup.Step("run");
                 Until(()=>preview.Enabled,"real mapped client enables preview after synthetic authorization");
+                Check(!parts.Enabled,"parts require an explicit selection");
+                var one=checks.First(c=>c.Enabled);
+                one.Checked=true;
+                Check(parts.Enabled,"one captured layer selected");
+                one.Checked=false;
+                Check(!parts.Enabled&&preview.Enabled,"whole look remains available");
                 preview.PerformClick(); Check(!preview.Enabled,"preview button serialized");
                 var first=makeup.Step("run");
                 Until(()=>restore.Enabled,"restore enabled after accepted preview and readback");
-                Check(first.StartsWith("OK 1 3 0 20 30 40")&&feedback.Text.Contains("已在游戏中应用"),"real preview click with three captured layers; "+first);
+                Check(first.StartsWith("OK 1 3 0 20 30 40")&&feedback.Text.Contains("游戏返回已应用"),"real preview click with three captured layers; "+first);
                 restore.PerformClick(); var second=makeup.Step("run");
-                Until(()=>preview.Enabled&&!restore.Enabled&&feedback.Text.Contains("已在游戏中还原"),"restore button and receipt");
+                Until(()=>preview.Enabled&&!restore.Enabled&&feedback.Text.Contains("游戏返回已恢复试妆前妆容"),"restore button and receipt");
                 Check(second.StartsWith("OK 2 1 0 10"),"original kit restored; "+second);
                 for(int i=0;i<4;++i) reader.Step("tick"); // advance synthetic reader by one second
                 tabs[0].PerformClick();Application.DoEvents(); Choose(grid);

@@ -627,6 +627,15 @@ internal sealed class MainWindow : NuanNuanWindow
         return grid.SelectedRows.Count == 0 ? null : grid.SelectedRows[0].Tag as Person;
     }
 
+    // Freshness and session checks are the same as before; failures are not the same event.
+    internal static string LookScanFailure(Nearby scan, DateTimeOffset now, string requestedSession)
+    {
+        if (scan == null) return "无法确认当前采集会话。请切回游戏刷新后重抓。";
+        if (scan.Session != requestedSession) return "采集会话已变化，请重新选择目标。";
+        if ((scan.Status != "ready" && scan.Status != "unavailable") || !Snapshots.Fresh(scan.Observed, now))
+            return "抓妆回执已到，但当前会话的人物扫描已过期或不可用。请切回游戏刷新后重抓。";
+        return null;
+    }
     private bool ActiveScan(DateTimeOffset now)
     {
         return Scan != null && (Scan.Status == "ready" || Scan.Status == "unavailable") &&
@@ -688,8 +697,9 @@ internal sealed class MainWindow : NuanNuanWindow
                 pendingLook = null;
                 SetNotice(result);
                 if (look != null) {
-                    if (ActiveScan(now) && Scan.Session == pendingSession) onLook(look);
-                    else SetNotice("采集会话已变化，请重新选择目标。");
+                    string scanFailure = LookScanFailure(Scan, now, pendingSession);
+                    if (scanFailure == null) onLook(look);
+                    else SetNotice(scanFailure);
                 }
             }
         }
@@ -859,8 +869,8 @@ internal sealed class MainWindow : NuanNuanWindow
             "    ·    " + SourceOf(selected) + "    ·    " + AppearanceOf(selected));
         if (ShowCurrent || SelectedGrid == PeopleGrid)
             Context.Text += LookTarget() == null ? "    ·    目标已失效，请重新选择附近人物" :
-                !ShowCurrent ? "    ·    只抓妆容无需右键" : LockIsLive(DateTimeOffset.UtcNow) ?
-                "    ·    Z + 右键锁定采集" : "    ·    暂留锁定，限 5 秒内抓妆";
+                !ShowCurrent ? "    ·    点「只抓妆容」才会生成妆容候选；采集外观不含此步骤" : LockIsLive(DateTimeOffset.UtcNow) ?
+                "    ·    Z + 右键只锁定并采外观；需要单独点「只抓妆容」" : "    ·    暂留锁定，限 5 秒内点「只抓妆容」";
     }
 
     private static string AppearanceOf(Person person)

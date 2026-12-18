@@ -20,12 +20,19 @@ internal sealed class LiveMakeupPanel : UserControl
     private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 250 };
     private readonly ComboBox picker = new ComboBox { Width = 1, DropDownStyle = ComboBoxStyle.DropDownList,
         Anchor = AnchorStyles.Left | AnchorStyles.Right, MaxDropDownItems = 14, AccessibleName = "原生套妆", Margin = Padding.Empty };
-    private readonly Button apply = MakeupPage.ActionButton("立即试妆");
+    private readonly MakeupCatalogChoice[] catalog = MakeupCatalogChoice.Load();
+    private readonly TextBox catalogSearch = new TextBox { AccessibleName = "搜索原生套妆",
+        Dock = DockStyle.Fill, Width = 1, Margin = Padding.Empty };
+    private readonly Button clearCatalogSearch = MakeupPage.ActionButton("清空搜索");
+    private readonly Label catalogCount = MakeupPage.Caption("");
+    private bool rebuildingCatalog;
+    private readonly Button apply = MakeupPage.ActionButton("试用原生套妆");
     private readonly Button restore = MakeupPage.ActionButton("恢复试妆前妆容");
     private readonly Label feedback = MakeupPage.Caption("");
     private readonly ToolTip tips = new ToolTip();
     private LiveMakeupConnection connection;
     private LiveMakeupStatus observed;
+    private readonly MakeupTrialGate trial = new MakeupTrialGate();
     private ulong reconnectAt;
     private string sentName;
     private string notice;
@@ -39,37 +46,53 @@ internal sealed class LiveMakeupPanel : UserControl
         Margin = Padding.Empty;
         var layout = MakeupPage.Rows(3, 100);
         layout.Padding = StudioTheme.Pad(16, 12, 16, 12);
-        var heading = MakeupPage.Rows(1, 0, 100);
+        var heading = MakeupPage.Rows(1, 0, 100, 0);
         heading.Controls.Add(MakeupPage.Heading("游戏内试妆"), 0, 0);
         feedback.Margin = Padding.Empty;
         heading.Controls.Add(feedback, 1, 0);
+        heading.Controls.Add(restore, 2, 0);
+        tips.SetToolTip(restore, "还原本轮首次试妆前的妆容。抓取妆层和原生套妆共用此恢复入口。");
         layout.Controls.Add(heading, 0, 0);
 
         looks = new LookPanel(favorites, SendLook);
         layout.Controls.Add(looks, 0, 1);
-        var actions = MakeupPage.Rows(1, 0, 100, 0, 0);
-        actions.Margin = StudioTheme.Pad(0, 8, 0, 0);
+        var native = MakeupPage.Rows(3, 100);
+        native.AccessibleName = "原生套妆目录";
+        native.BackColor = StudioTheme.Canvas;
+        native.Margin = StudioTheme.Pad(0, 10, 0, 0);
+        native.Padding = StudioTheme.Pad(10, 7, 10, 7);
+        native.Controls.Add(MakeupPage.Heading("原生套妆"), 0, 0);
+        var search = MakeupPage.Rows(1, 0, 100, 0, 0);
+        search.Margin = StudioTheme.Pad(0, 4, 0, 5);
+        search.Controls.Add(MakeupPage.Caption("搜索名称／编号"), 0, 0);
+        search.Controls.Add(catalogSearch, 1, 0);
+        search.Controls.Add(clearCatalogSearch, 2, 0);
+        search.Controls.Add(catalogCount, 3, 0);
+        native.Controls.Add(search, 0, 1);
+        var actions = MakeupPage.Rows(1, 0, 100, 0);
         apply.Tag = "primary";
-        actions.Controls.Add(MakeupPage.Caption("原生套妆"), 0, 0);
+        actions.Controls.Add(MakeupPage.Caption("试妆套装"), 0, 0);
         actions.Controls.Add(picker, 1, 0);
         actions.Controls.Add(apply, 2, 0);
-        actions.Controls.Add(restore, 3, 0);
-        layout.Controls.Add(actions, 0, 2);
-        SizeChanged += delegate { feedback.MaximumSize = new Size(Math.Max(StudioTheme.Px(125), Width - StudioTheme.Px(160)), 0); };
+        native.Controls.Add(actions, 0, 2);
+        tips.SetToolTip(apply, "此按钮只试用原生目录中的一整套妆，不应用上方抓取的 NPC 妆层。");
+        layout.Controls.Add(native, 0, 2);
+        SizeChanged += delegate { feedback.MaximumSize = new Size(Math.Max(StudioTheme.Px(125), Width - StudioTheme.Px(302)), 0); };
         Controls.Add(layout);
 
         picker.FormattingEnabled = true;
         picker.Format += delegate(object sender, ListControlConvertEventArgs args) {
             var choice = args.ListItem as MakeupCatalogChoice;
-            if (choice != null) args.Value = choice.Number.ToString("D2") + "  " + choice.Name;
+            if (choice != null) args.Value = choice.Number.ToString("D2") + "  " + NativeName(choice);
         };
-        picker.Items.Add("选择原生套妆…");
-        picker.Items.AddRange(MakeupCatalogChoice.Load());
-        picker.SelectedIndex = 0;
         picker.SelectedIndexChanged += delegate {
-            tips.SetToolTip(picker, picker.SelectedItem.ToString());
+            if (rebuildingCatalog) return;
+            tips.SetToolTip(picker, picker.SelectedItem == null ? null : picker.SelectedItem.ToString());
             UpdateButtons();
         };
+        catalogSearch.TextChanged += delegate { RebuildCatalog(); };
+        clearCatalogSearch.Click += delegate { catalogSearch.Clear(); catalogSearch.Focus(); };
+        RebuildCatalog();
         picker.DropDown += delegate {
             int textWidth = picker.Items.Cast<object>().Max(choice => TextRenderer.MeasureText(picker.GetItemText(choice), picker.Font).Width);
             picker.DropDownWidth = Math.Min(Screen.FromControl(this).WorkingArea.Width, Math.Max(picker.Width, textWidth + StudioTheme.Px(32)));
@@ -78,6 +101,36 @@ internal sealed class LiveMakeupPanel : UserControl
         restore.Click += delegate { Send(LiveMakeupOperation.Restore, null); };
         timer.Tick += delegate { RefreshGame(); };
         feedback.Text = "可先选妆。连接游戏后再点试妆。";
+        UpdateButtons();
+    }
+
+    private static string NativeName(MakeupCatalogChoice choice)
+    {
+        return choice.EnglishName.Length == 0 ? "未命名 · 0x" + choice.Hash.ToString("X8") : choice.Name;
+    }
+
+    private void RebuildCatalog()
+    {
+        string query = catalogSearch.Text.Trim();
+        var selected = picker.SelectedItem as MakeupCatalogChoice;
+        var visible = catalog.Where(choice => query.Length == 0 ||
+            choice.Number.ToString("D2").IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+            NativeName(choice).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+            choice.EnglishName.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+            ("0x" + choice.Hash.ToString("X8")).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0).ToArray();
+        rebuildingCatalog = true;
+        picker.BeginUpdate();
+        try {
+            picker.Items.Clear();
+            picker.Items.Add(visible.Length == 0 ? "没有匹配的套妆" : "选择原生套妆…");
+            picker.Items.AddRange(visible);
+            picker.SelectedIndex = selected != null && visible.Contains(selected) ? picker.Items.IndexOf(selected) : 0;
+        } finally {
+            picker.EndUpdate();
+            rebuildingCatalog = false;
+        }
+        tips.SetToolTip(picker, picker.SelectedItem == null ? null : picker.SelectedItem.ToString());
+        catalogCount.Text = visible.Length + " / " + catalog.Length + " 套";
         UpdateButtons();
     }
 
@@ -104,19 +157,22 @@ internal sealed class LiveMakeupPanel : UserControl
                 else if (observed.CanRestore && !current.CanRestore && !connection.Waiting)
                     notice = "游戏内当前妆容已接管。";
             }
+            trial.Observe(current, completed);
             observed = current;
             if (completed.HasValue) notice = Describe(completed.Value, sentName, current.Ready && current.CanRestore);
             if (connection.Waiting) {
                 string action = sentName == null ? "已提交还原请求。" : "已提交「" + sentName + "」。";
-                feedback.Text = action + "请切回游戏等待确认。";
+                feedback.Text = action + "请切回游戏等待确认；如暂停，15 秒内恢复操控。";
             } else {
                 string status = DescribeAvailability(current);
                 feedback.Text = notice == null ? status : current.Ready && !current.QueueOnly ? notice : notice + " " + status;
+                if (current.Ready && trial.Guidance != null) feedback.Text += " " + trial.Guidance;
                 if (!Visible) timer.Stop();
             }
         } catch (Exception error) {
             if (!IsConnectionError(error)) throw;
             bool waiting = connection != null && connection.Waiting;
+            trial.Lost();
             Disconnect();
             reconnectAt = now + 1000;
             if (completed.HasValue) notice = Describe(completed.Value, sentName);
@@ -135,7 +191,11 @@ internal sealed class LiveMakeupPanel : UserControl
     {
         if (connection == null || observed == null || !observed.Ready || connection.Waiting) return;
         try {
-            connection.SendLook(observed, look, LiveMakeupConnection.GetTickCount64(), stepping);
+            ulong now = LiveMakeupConnection.GetTickCount64();
+            MakeupTrialMode kind = look.Overlay ? MakeupTrialMode.Pieces : MakeupTrialMode.Whole;
+            if (!CheckTrial(kind, false, now)) return;
+            connection.SendLook(observed, look, now, stepping, true);
+            trial.Submitted(kind, connection.PendingMarker);
             sentName = look.Name + " · " + look.Scope;
             notice = null;
             RefreshGame();
@@ -152,8 +212,12 @@ internal sealed class LiveMakeupPanel : UserControl
         if (connection == null || observed == null || !observed.Ready ||
             (operation == LiveMakeupOperation.Apply && choice == null)) return;
         try {
-            connection.Send(observed, operation, choice == null ? 0 : choice.Hash, LiveMakeupConnection.GetTickCount64());
-            sentName = choice == null ? null : choice.Name + "（" + choice.Number.ToString("D2") + "）";
+            ulong now = LiveMakeupConnection.GetTickCount64();
+            bool restoring = operation == LiveMakeupOperation.Restore;
+            if (!CheckTrial(MakeupTrialMode.Whole, restoring, now)) return;
+            connection.Send(observed, operation, choice == null ? 0 : choice.Hash, now, null, false, true);
+            trial.Submitted(MakeupTrialMode.Whole, connection.PendingMarker, restoring);
+            sentName = choice == null ? null : NativeName(choice) + "（" + choice.Number.ToString("D2") + "）";
             notice = null;
             RefreshGame();
         } catch (Exception error) {
@@ -164,21 +228,44 @@ internal sealed class LiveMakeupPanel : UserControl
         }
     }
 
+    private bool CheckTrial(MakeupTrialMode requested, bool restoring, ulong now)
+    {
+        if (connection == null || connection.Waiting) return false;
+        var latest = connection.ReadStatus(now, observed);
+        bool same = latest.SameTarget(observed);
+        trial.Observe(latest);
+        observed = latest;
+        if (same && (restoring ? trial.CanRestore(latest) : trial.CanPreview(requested, latest))) return true;
+        notice = same ? trial.Guidance ?? "当前无法开始试妆。" : "试妆对象已变化，请重新确认角色。";
+        feedback.Text = notice;
+        UpdateButtons();
+        return false;
+    }
+
     private void UpdateButtons()
     {
         bool waiting = connection != null && connection.Waiting;
         bool ready = connection != null && observed != null && observed.Ready && !waiting;
         bool queueOnly = ready && observed.QueueOnly;
-        looks.SetReady(ready, waiting, queueOnly);
+        bool partsReady = ready && trial.CanPreview(MakeupTrialMode.Pieces, observed);
+        bool wholeReady = ready && trial.CanPreview(MakeupTrialMode.Whole, observed);
+        looks.SetReady(ready, waiting, queueOnly, partsReady, wholeReady);
         picker.Enabled = !waiting;
-        apply.Text = queueOnly ? "提交试妆" : "立即试妆";
-        apply.Enabled = ready && picker.SelectedItem is MakeupCatalogChoice;
-        restore.Enabled = ready && observed.CanRestore;
+        catalogSearch.Enabled = !waiting;
+        clearCatalogSearch.Enabled = !waiting && catalogSearch.Text.Length != 0;
+        apply.Text = queueOnly ? "排队试用原生套妆" : "试用原生套妆";
+        apply.Enabled = wholeReady && picker.SelectedItem is MakeupCatalogChoice;
+        restore.Enabled = ready && trial.CanRestore(observed);
     }
 
     internal bool CanClose()
     {
-        if (connection == null || connection.CancelBeforeClose()) return true;
+        if (connection == null) return true;
+        bool waiting = connection.Waiting;
+        if (connection.CancelBeforeClose()) {
+            if (waiting) trial.Lost();
+            return true;
+        }
         feedback.Text = "游戏正在确认试妆操作。收到结果后即可关闭工作台。";
         return false;
     }
@@ -221,9 +308,9 @@ internal sealed class LiveMakeupPanel : UserControl
     internal static string Describe(LiveMakeupResult result, string name, bool canRestore = false)
     {
         switch (result) {
-            case LiveMakeupResult.Applied: return "已在游戏中应用「" + name + "」。";
-            case LiveMakeupResult.Restored: return "已在游戏中还原试妆前的妆容。";
-            case LiveMakeupResult.AlreadySelected: return "游戏内已是「" + name + "」。";
+            case LiveMakeupResult.Applied: return "游戏返回已应用「" + name + "」；请在画面中核对。";
+            case LiveMakeupResult.Restored: return "游戏返回已恢复试妆前妆容；请在画面中核对。";
+            case LiveMakeupResult.AlreadySelected: return "游戏返回当前妆容相同：「" + name + "」。本次未作更改。";
             case LiveMakeupResult.NoRestorePoint: return "当前没有可用的试妆前状态。";
             case LiveMakeupResult.NotReady: return "游戏暂无法换妆。可在角色可操控时重试。";
             case LiveMakeupResult.TargetChanged: return "试妆对象已变化。请确认当前角色后重试。";

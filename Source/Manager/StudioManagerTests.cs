@@ -2,6 +2,7 @@
 // Compiled alongside the unmodified manager sources. Never enters Mirror.Main.
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -42,6 +43,76 @@ internal static class StudioManagerTests
     {
         return "NN2+|00000001|" + id + "|" + Sha(String.Join("\n", id, host, game,
             h.ToUpperInvariant(), g.ToUpperInvariant(), payload));
+    }
+    static void ViseTests()
+    {
+        var table=(Dictionary<string,Dictionary<string,string>>)typeof(Vise)
+            .GetField("Bundles",BindingFlags.NonPublic|BindingFlags.Static).GetValue(null);
+        string[] five={"xinput1_4.dll","vise_core.dll","vise-bundle.json",
+            @"profiles\1.0.2.1.json",@"profiles\natives.1.0.2.1.json"};
+        var programs=new[]{@"plugins\modmee.asi",@"plugins\modmee_core\character.bin",
+            @"plugins\modmee_core\modmee_core.dll"};
+        Assert(Vise.Identify(new Dictionary<string,string>())=="","no external program required");
+        foreach(string v in new[]{"0.5.2","0.6.2"})
+        {
+            var all=table[v];
+            var other=table[v=="0.5.2"?"0.6.2":"0.5.2"];
+            var core=five.ToDictionary(k=>k,k=>all[k]);
+            Assert(all.Count==15 && Vise.Identify(core)==v && Vise.Identify(all)==v,"complete and minimal "+v);
+            const string live=@"plugins\modmee_core\live_8306046.dll";
+            var copies=new Dictionary<string,string>(all);
+            copies[live]=all[programs[2]];
+            if(v=="0.6.2") Assert(Vise.Identify(copies)==v,"verified runtime copy");
+            else Reject(()=>Vise.Identify(copies),"unapproved runtime version");
+            foreach(string missing in programs.Concat(new[]{@"plugins\vise-menu.asi"})){
+                var partialCopy=new Dictionary<string,string>(copies);
+                partialCopy.Remove(missing);
+                Reject(()=>Vise.Identify(partialCopy),"runtime copy missing "+missing);
+            }
+            copies[live]=Sha("changed");
+            Reject(()=>Vise.Identify(copies),"changed runtime copy");
+            foreach(string bad in new[]{@"plugins\live_8306046.dll",@"plugins\modmee_core\live_extra.dll"}){
+                var wrong=new Dictionary<string,string>(all);
+                wrong[bad]=all[programs[2]];
+                Reject(()=>Vise.Identify(wrong),"invalid runtime path "+bad);
+            }
+            copies.Remove(live);
+            copies[@"plugins\modmee_language.zh-CN.tsv"]=Sha("changed");
+            Reject(()=>Vise.Identify(copies),"changed language");
+            foreach(string k in five){
+                var incomplete=new Dictionary<string,string>(core);
+                incomplete.Remove(k);
+                Reject(()=>Vise.Identify(incomplete),"missing "+k+" "+v);
+            }
+            foreach(string k in all.Keys){
+                var changed=new Dictionary<string,string>(all);
+                changed[k]=other[k]!=all[k]?other[k]:Sha("modified");
+                Reject(()=>Vise.Identify(changed),"mixed or altered "+k+" "+v);
+            }
+            foreach(string k in programs.Concat(new[]{@"plugins\vise-menu.asi"})){
+                var partial=new Dictionary<string,string>(all);
+                partial.Remove(k);
+                Reject(()=>Vise.Identify(partial),"incomplete editor "+k+" "+v);
+            }
+            foreach(string k in all.Keys.Except(five).Except(programs)){
+                var optional=new Dictionary<string,string>(core);
+                optional.Add(k,all[k]);
+                Assert(Vise.Identify(optional)==v,"same-release optional "+k+" "+v);
+            }
+            foreach(string k in new[]{@"plugins\unexpected.ASI",@"plugins\sub\other.dll",
+                @"plugins\modmee_core\other.bin",@"plugins\.disabled\other.exe",@"plugins\other.luau"}){
+                var stray=new Dictionary<string,string>(core);
+                stray.Add(k,all["vise_core.dll"]);
+                Assert(Vise.IsProgram(k),"executable candidate "+k);
+                Reject(()=>Vise.Identify(stray),"unknown plugin "+k);
+            }
+            var alias=new Dictionary<string,string>(core);
+            alias.Add("XINPUT1_4.DLL",all["xinput1_4.dll"]);
+            Reject(()=>Vise.Identify(alias),"duplicate alias "+v);
+        }
+        foreach(var data in new[]{@"plugins\nn-face.nnface",@"plugins\modmee_thumbs\stock.msc",
+            @"plugins\modmee.ini",@"plugins\locales\README.txt",@"plugins\modmee_language.zh-CN.tsv"})
+            Assert(!Vise.IsProgram(data),"preserved data "+data);
     }
     static void Run()
     {
@@ -101,7 +172,12 @@ internal static class StudioManagerTests
                oldLegacy.EndsWith("|3D9BE1277DE356B18029CFD6A12AB71845A5FFAF4301D023CE0F874EA6A90A54",
                StringComparison.Ordinal), "independent pinned NN-006 payload and legacy NN2 digest");
         string oldHead = "NN3+|00000001|" + Sha(String.Join("\n", H.ToUpperInvariant(), G.ToUpperInvariant(), oldPayload));
-        InstallTests.Migration(scope, head, oldHead, oldLegacy, Legacy("livecore-1", Old070, Game, H, G, oldPayload));
+        string releasePayload = String.Join("\n", Versions.Release100.OrderBy(k => k.Key, StringComparer.Ordinal)
+            .Select(k => k.Key + "|" + k.Value));
+        Assert(Sha(releasePayload)=="9FE996158558F0FAC54641FBC7BFCA118C652C63666DB47BFA9CE2CE17FB48BA", "pinned v1.0.0 nine-file payload");
+        string releaseHead = "NN3+|00000001|" + Sha(String.Join("\n", H.ToUpperInvariant(), G.ToUpperInvariant(), releasePayload));
+        InstallTests.Migration(scope, head, Versions.Release100, releaseHead);
+        InstallTests.Migration(scope, head, Versions.PreviousFiles, oldHead, oldLegacy, Legacy("livecore-1", Old070, Game, H, G, oldPayload));
         Assert(!scope.Accepts(Legacy("livecore-1-073", Old070, Game, H, G, Payload())) &&
                !scope.Accepts(Legacy("other", Old073, Game, H, G, Payload())) &&
                !scope.Accepts(Legacy("livecore-1-073", Old073, Sha("new game"), H, G, Payload())),
@@ -114,6 +190,7 @@ internal static class StudioManagerTests
             if (scope.Accepts(invalid)) throw new Exception("invalid record header accepted");
         Assert(true, "old, malformed, zero and suffixed headers rejected");
         InstallTests.Run(scope, head, b);
+        ViseTests();
     }
     public static int Main()
     {

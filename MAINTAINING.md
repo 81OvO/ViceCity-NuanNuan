@@ -1,10 +1,10 @@
 # 正式版维护与核验
 
-[GitHub 仓库](https://github.com/81OvO/ViceCity-NuanNuan) · [v1.0.0](https://github.com/81OvO/ViceCity-NuanNuan/releases/tag/v1.0.0) · [预览版历史](https://github.com/81OvO/ViceCity-NuanNuan/tree/v1.0.0-preview.10)
+[GitHub 仓库](https://github.com/81OvO/ViceCity-NuanNuan) · [v1.0.1](https://github.com/81OvO/ViceCity-NuanNuan/releases/tag/v1.0.1) · [预览版历史](https://github.com/81OvO/ViceCity-NuanNuan/tree/v1.0.0-preview.10)
 
 ## 核对发布内容
 
-获取 v1.0.0 标签下的完整仓库，用 PowerShell 7 在仓库根目录运行 `./verify.ps1`。另行下载发布附件时，将 ZIP 和同名的 .sha256 放在一起，运行 `./verify.ps1 -Zip "下载目录/NuanNuan-v1.0.0.zip"`。脚本只读取文件，不执行包内程序。
+获取 v1.0.1 标签下的完整仓库，用 PowerShell 7 在仓库根目录运行 `./verify.ps1`。另行下载发布附件时，将 ZIP 和同名的 .sha256 放在一起，运行 `./verify.ps1 -Zip "下载目录/NuanNuan-v1.0.1.zip"`。脚本只读取文件，不执行包内程序。
 
 校验包括外部 SHA-256、ZIP 全部条目与内部清单、仓库源码和中文文档、管理器与九项组件、源码中的安装清单。请保持源码的字节及行尾不变。摘要仅用于确认内容一致，请通过上方官方仓库核对来源。
 
@@ -14,5 +14,5 @@
 
 只从已审核的构建输出、对应源码、许可和文档组包。勿收集运行目录、配置、记录、用户模板、游戏或宿主。换版时请按[换版指南](换版指南.md)保留旧包和记录，分别检查新装、同版修复、撤销和旧记录归属。实际场景效果须单独验证。
 
-本次正式发行工作流只接受指定前序提交和固定的 v1.0.0 压缩包摘要。后续普通提交不会发布新版本。预览版源码、依赖说明及旧包可从对应历史标签和发布页获取。
+本次正式发行工作流只接受指定前序提交和固定的 v1.0.1 压缩包摘要。后续普通提交不会发布新版本。预览版源码、依赖说明及旧包可从对应历史标签和发布页获取。
 

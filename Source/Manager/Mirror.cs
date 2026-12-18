@@ -10,10 +10,10 @@ using System.Security.Cryptography;
 
 [assembly: System.Reflection.AssemblyTitle("NuanNuan")]
 [assembly: System.Reflection.AssemblyProduct("NuanNuan")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.0.0")]
-[assembly: System.Reflection.AssemblyDescription("罪城暖暖工作台 · 独立版 v1.0.0 管理器")]
+[assembly: System.Reflection.AssemblyVersion("1.0.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.0.1.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.0.1")]
+[assembly: System.Reflection.AssemblyDescription("罪城暖暖工作台 · 独立版 v1.0.1 管理器")]
 
 class Mirror : Form {
  const string Game=Install.Game, Template=@"人物版本\Studio\NuanNuanRuntime.dll";
@@ -100,7 +100,7 @@ class Mirror : Form {
   }
   // Compatibility checks only. These legacy names never enter the install
   // allowlist. Only the nine Studio entries may be installed.
-  foreach(string name in new[]{"shvi","ScriptHookVI.dll","ViceHook.dll","xinput1_4.dll","dinput8.dll","viper_everyone_is_mandy.dll","MandyLarpRuntime.dll",
+  foreach(string name in new[]{"shvi","ScriptHookVI.dll","dinput8.dll","viper_everyone_is_mandy.dll","MandyLarpRuntime.dll",
    "NuanNuanRuntime.dll",@"人物工作台\VodkaStudio.exe",@"人物版本\Studio\MandyLarpRuntime.dll",
    @"人物版本\Vodka038Palette.ps1",@"人物版本\VodkaRole.Common.ps1"}){
    string path=Install.CheckPath(P(h,name));
@@ -211,9 +211,15 @@ class Mirror : Form {
      if(g=="")throw new IOException("仅可只读诊断。请同时指定运行目录和游戏目录。");
      throw new IOException("仅可只读诊断，未允许安装、修复、打开或撤销。");
     }
-    if(form!=null&&op!="/check"&&form.lastChecked!=probe.Approval)
-     throw new IOException("目录、游戏或工作台文件已更改，或尚未通过检查。请点击“重新检查”。");
-    bool busy=false;
+    CheckLink(h,g);
+    var access=op=="/open"?Vise.Access.Open:op=="/check"?Vise.Access.Check:Vise.Access.Write;
+    using(var external=new Vise.Snapshot(h,access)){
+    report+=external.Report;
+    string approval=probe.Approval+"|"+external.Stamp;
+    if(form!=null&&op!="/check"&&form.lastChecked!=approval)
+     throw new IOException("目录、游戏、外部组件或工作台文件已更改，或尚未通过检查。请点击“重新检查”。");
+    bool busy=external.Busy;
+    if(busy)report="[BUSY] VISE 组件正在使用，禁止安装、修复和撤销。\r\n"+report;
     if(op!="/open"){
      SafeRoot(h);
      try{CheckRuntimes(h);}
@@ -233,8 +239,9 @@ class Mirror : Form {
      pending=-1;
     }
     if(op=="/check"){
-     if(busy&&pending!=0)throw new IOException("工作台尚未就绪，运行库释放后再重新检查。");
-     if(form!=null)form.lastChecked=probe.Approval;
+     if(busy&&pending!=0)throw new IOException("工作台尚未就绪，占用解除后再重新检查。");
+     external.Recheck();
+     if(form!=null)form.lastChecked=approval;
      return report+info+"\r\n"+Versions.Advice;
     }
     if(op=="/open"){
@@ -249,6 +256,7 @@ class Mirror : Form {
        if(Hash(file)!=kv.Value)throw new IOException("工作台文件已变化，未启动。");
       }
       CheckEnvironment(h,g,probe.Binding);
+      external.Recheck();
       var exe=Install.CheckPath(P(h,Studio));
       using(var child=Process.Start(new ProcessStartInfo(exe){UseShellExecute=false,WorkingDirectory=Path.GetDirectoryName(exe)}))
        if(child==null)throw new IOException("未能启动工作台。");
@@ -265,6 +273,7 @@ class Mirror : Form {
     context=new Install.Context(probe.Binding,Validate,delegate{
      context.PreserveData=CheckEnvironment(h,g,probe.Binding);
      Idle(h);
+     external.Recheck();
     });
     string result=op=="/undo"?Install.Undo(h,context):Install.Apply(h,sources,false,context);
     if(op=="/install"){
@@ -272,6 +281,7 @@ class Mirror : Form {
      result+="\r\n"+info;
     }
     return result+"\r\n"+report;
+    }
    }
   }catch(Exception ex){
    throw new IOException(ex.Message+"\r\n"+report+Versions.Advice,ex);
@@ -340,7 +350,7 @@ class Mirror : Form {
    if(result==null)return;
    if(op=="/undo"){lastChecked=null;Status("撤销结果","请查看下方记录，点击“重新检查”确认当前状态。");}
    else if(op=="/open")Status("已打开","请在工作台窗口继续操作。");
-   else if(result.StartsWith("[BUSY]",StringComparison.Ordinal))Status("运行库占用","工作台可打开。退出占用程序后才能安装、修复或撤销。",true);
+   else if(result.StartsWith("[BUSY]",StringComparison.Ordinal))Status("组件占用","工作台可打开。退出占用程序后才能安装、修复或撤销。",true);
    else if(pending<0)Status("待恢复","请查看下方记录，按提示恢复上次操作。");
    else if(pending>0)Pending(pending);
    else Status("已就绪","点击“打开工作台”即可开始使用。");
@@ -348,10 +358,10 @@ class Mirror : Form {
 
   }catch(Exception e){
    lastChecked=null;
-   string diagnosis=e.Message.Contains("[BUSY]")?"运行库占用":e.Message.Contains("[UNKNOWN]")?"游戏不符":
+   string diagnosis=e.Message.Contains("[BUSY]")?"组件占用":e.Message.Contains("[UNKNOWN]")?"游戏不符":
     e.Message.Contains("[MISSING]")?"缺少文件":"";
-   if(diagnosis=="运行库占用"){
-    Status(diagnosis,"操作已停止。请关闭使用运行库的程序，再点击“重新检查”。",true);
+   if(diagnosis=="组件占用"){
+    Status(diagnosis,"操作已停止。请关闭占用组件的程序，再点击“重新检查”。",true);
     log.Text=e.Message;
    }else if(op=="/check"&&diagnosis!=""){
     Status(diagnosis,"当前仅可查看诊断信息。请核对所选目录。",true);
@@ -361,11 +371,11 @@ class Mirror : Form {
  }
  Mirror(string[] args){SuspendLayout();
   Font=new Font("Microsoft YaHei UI",10);AutoScaleMode=AutoScaleMode.Dpi;AutoScaleDimensions=new SizeF(96,96);
-  Text="罪城暖暖工作台 · 独立版 v1.0.0 管理器";Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);ClientSize=new Size(786,614);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
+  Text="罪城暖暖工作台 · 独立版 v1.0.1 管理器";Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);ClientSize=new Size(786,614);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
   BackColor=Color.FromArgb(255,245,251);ForeColor=Color.FromArgb(67,33,77);
     var badge=new PictureBox{SizeMode=PictureBoxSizeMode.Zoom,Image=new Icon(Icon,48,48).ToBitmap()};badge.SetBounds(24,11,46,46);Controls.Add(badge);
   LabelAt("罪城暖暖工作台",78,16,18);
-  LabelAt("NuanNuan   /   独立版 v1.0.0",520,25,10);LabelAt("仅限离线剧情。手选两个目录，或拖入运行文件夹和游戏主程序。",25,64,10);
+  LabelAt("NuanNuan   /   独立版 v1.0.1",520,25,10);LabelAt("仅限离线剧情。手选两个目录，或拖入运行文件夹和游戏主程序。",25,64,10);
   Row(runtime,"运行目录",96,0);Row(game,"游戏目录",143,1);
   LabelAt("独立功能",24,193,10);
   LabelAt("人物抓取、换脸、试妆、体型、倍率、肤色与防花妆",125,182,10);

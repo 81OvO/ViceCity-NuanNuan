@@ -17,7 +17,7 @@ internal sealed class MakeupPage : UserControl
     private readonly LinkLabel showDetails = new LinkLabel { Text = "查看编号", AutoSize = true, Anchor = AnchorStyles.Left,
         Margin = Padding.Empty, LinkColor = StudioTheme.Accent, ActiveLinkColor = StudioTheme.Accent, LinkBehavior = LinkBehavior.HoverUnderline };
     private readonly Button save = ActionButton("保存为脸模模板");
-    private readonly Button apply = ActionButton("应用脸模与妆容");
+    private readonly Button apply = ActionButton("保存脸模与妆容配置");
     private readonly Button pickSet = ActionButton("带入采集组合…");
     private List<MakeupHistorySet> sets = new List<MakeupHistorySet>();
     private readonly Slot[] slots = new Slot[MakeupPart.All.Length];
@@ -59,7 +59,7 @@ internal sealed class MakeupPage : UserControl
         mix.BackColor = Color.White;
         mix.Padding = StudioTheme.Pad(16, 12, 16, 12);
         var heading = Rows(1, 0, 0, 100, 0, 0);
-        heading.Controls.Add(Heading("NPC 妆容混搭"), 0, 0);
+        heading.Controls.Add(Heading("脸模妆容草稿（非实时）"), 0, 0);
         heading.Controls.Add(target, 1, 0);
         heading.Controls.Add(showDetails, 2, 0);
         var refresh = ActionButton("刷新历史");
@@ -117,7 +117,7 @@ internal sealed class MakeupPage : UserControl
             showDetails.Text = details.Visible ? "收起编号" : "查看编号";
         };
         var actions = Rows(1, 100, 0, 0);
-        actions.Controls.Add(Caption("退出游戏后再应用。跨人物混搭可能缺少资源。"), 0, 0);
+        actions.Controls.Add(Caption("只修改脸模配置，游戏重新读取后生效，不应用上方的实时试妆。"), 0, 0);
         actions.Controls.Add(save, 1, 0);
         actions.Controls.Add(apply, 2, 0);
         mix.Controls.Add(actions, 0, 3);

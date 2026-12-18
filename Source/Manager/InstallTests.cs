@@ -17,9 +17,9 @@ internal static class InstallTests
         Install.CheckPlan(plan, Mirror.Validate);
     }
 
-    internal static void Migration(Install.Scope scope, string head, params string[] previous)
+    internal static void Migration(Install.Scope scope, string head, System.Collections.Generic.Dictionary<string,string> manifest, params string[] previous)
     {
-        var old = Versions.PreviousFiles.OrderBy(p => p.Key, StringComparer.Ordinal).ToArray();
+        var old = manifest.OrderBy(p => p.Key, StringComparer.Ordinal).ToArray();
         var rows = old.Select(k => k.Key.Substring(7) + "|-|" + k.Value + "\n").ToArray();
         string current = String.Concat(Manifest.Files.Select(k => k.Key.Substring(7) + "|-|" + k.Value + "\n"));
         string prior = String.Concat(rows);

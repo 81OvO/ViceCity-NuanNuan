@@ -36,8 +36,9 @@ internal sealed class LiveMakeupStatus
     internal readonly ulong Target;
     internal readonly bool CanRestore;
     internal readonly bool HeartbeatFresh;
+    internal readonly ulong RequestMarker;
 
-    internal LiveMakeupStatus(int capability, ulong session, ulong target, bool canRestore, bool heartbeatFresh, int reason = 0)
+    internal LiveMakeupStatus(int capability, ulong session, ulong target, bool canRestore, bool heartbeatFresh, int reason = 0, ulong requestMarker = 0)
     {
         Capability = capability;
         Reason = reason;
@@ -45,6 +46,7 @@ internal sealed class LiveMakeupStatus
         Target = target;
         CanRestore = canRestore;
         HeartbeatFresh = heartbeatFresh;
+        RequestMarker = requestMarker;
     }
 
     // V2 originally reserved byte offset 44 (zero). Only reason 10 can queue
@@ -83,6 +85,7 @@ internal sealed class LiveMakeupConnection : IDisposable
     private Request pending;
 
     internal bool Waiting { get { return pending != null; } }
+    internal ulong PendingMarker { get { return pending == null ? 0 : pending.Nonce; } }
 
     internal static string MapName(int pid)
     {
@@ -138,9 +141,11 @@ internal sealed class LiveMakeupConnection : IDisposable
             int capability = view.ReadInt32(12);
             bool canRestore = view.ReadInt32(40) == 1;
             int reason = view.ReadInt32(44);
+            ulong requestMarker = view.ReadUInt64(56);
             if (session != view.ReadUInt64(16) || target != view.ReadUInt64(32) || reason != view.ReadInt32(44) ||
-                heartbeat != view.ReadUInt64(24) || capability != view.ReadInt32(12)) continue;
-            var status = new LiveMakeupStatus(capability, session, target, canRestore, fresh, reason);
+                heartbeat != view.ReadUInt64(24) || capability != view.ReadInt32(12) ||
+                requestMarker != view.ReadUInt64(56) || canRestore != (view.ReadInt32(40) == 1)) continue;
+            var status = new LiveMakeupStatus(capability, session, target, canRestore, fresh, reason, requestMarker);
             if (!fresh && !Waiting && (previous == null || !previous.Ready || !status.Ready ||
                 !status.SameTarget(previous) || age > PauseWindow))
                 throw new IOException("游戏状态已过期。可先选妆，请切回游戏操控角色。");
@@ -149,13 +154,13 @@ internal sealed class LiveMakeupConnection : IDisposable
         return new LiveMakeupStatus(0, 0, 0, false, false);
     }
 
-    internal void SendLook(LiveMakeupStatus shown, NpcLook look, ulong now, bool stepping = false)
+    internal void SendLook(LiveMakeupStatus shown, NpcLook look, ulong now, bool stepping = false, bool strictTrialState = false)
     {
         Send(shown, look.Overlay ? LiveMakeupOperation.Overlay : LiveMakeupOperation.Set,
-            (uint)look.Layers.Length, now, look.Payload(), stepping);
+            (uint)look.Layers.Length, now, look.Payload(), stepping, strictTrialState);
     }
 
-    internal void Send(LiveMakeupStatus shown, LiveMakeupOperation operation, uint hash, ulong now, byte[] layers = null, bool stepping = false)
+    internal void Send(LiveMakeupStatus shown, LiveMakeupOperation operation, uint hash, ulong now, byte[] layers = null, bool stepping = false, bool strictTrialState = false)
     {
         if (pending != null) throw new IOException("请等待游戏回应上一次试妆请求。");
         if (layers == null ?
@@ -180,6 +185,8 @@ internal sealed class LiveMakeupConnection : IDisposable
             LiveMakeupStatus status = ReadStatus(now, shown);
             if (shown == null || !shown.Ready || !status.Ready || !status.SameTarget(shown))
                 throw new IOException("试妆对象已变化或暂不可用。请确认角色后重试。");
+            if (strictTrialState && (shown.CanRestore != status.CanRestore || shown.RequestMarker != status.RequestMarker))
+                throw new IOException("当前试妆状态已变化，未提交请求。");
             if (stepping && (shown.QueueOnly || status.QueueOnly))
                 throw new IOException("已选中。请点击预览后切回游戏。");
             if (operation == LiveMakeupOperation.Restore && !status.CanRestore)

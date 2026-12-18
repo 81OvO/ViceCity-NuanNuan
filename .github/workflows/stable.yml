@@ -1,4 +1,4 @@
-name: Publish verified v1.0.1 once
+name: Publish verified v1.0.2 once
 on:
   push:
     branches: [main]
@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   publish:
-    if: github.repository == '81OvO/ViceCity-NuanNuan' && github.event.before == '90ff3b02e7568f9a0418c93e0277a7d2fd7f58a9' && startsWith(github.event.head_commit.message, 'Publish 罪城暖暖工作台 v1.0.1 独立版')
+    if: github.repository == '81OvO/ViceCity-NuanNuan' && github.event.before == '3d0a47f51482a6999613909f295e4a1cf1567c1c' && startsWith(github.event.head_commit.message, 'Publish 罪城暖暖工作台 v1.0.2 独立版')
     runs-on: windows-latest
     permissions:
       contents: write
@@ -17,20 +17,21 @@ jobs:
       - name: Verify exact package, source and installation manifest
         shell: pwsh
         run: |
-          $zip = 'release/NuanNuan-v1.0.1.zip'
-          if ((Get-FileHash $zip).Hash -ne 'E25D85E71C17DDE2BBDEF5FD29B040D084888343EEFC487F9BCA11A41D5C28DF') { throw 'Unexpected package' }
+          $zip = 'release/NuanNuan-v1.0.2.zip'
+          if ((Get-FileHash $zip).Hash -ne 'D133D845DCFBBF525BA3F21D3FD2BF9212BD3509A19992AD4A75E80A052D1234') { throw 'Unexpected package' }
           ./verify.ps1
       - name: Publish a new stable release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $zip = 'release/NuanNuan-v1.0.1.zip'
-          $tag = 'v1.0.1'
+          $zip = 'release/NuanNuan-v1.0.2.zip'
+          $tag = 'v1.0.2'
           $tags = gh api "repos/$env:GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref'
           if ($LASTEXITCODE -ne 0 -or $tags -contains "refs/tags/$tag") { throw 'Tag exists or check failed' }
-          gh release create $tag $zip "$zip.sha256" --target $env:GITHUB_SHA --latest --title '罪城暖暖工作台 v1.0.1 · 独立版' --notes-file release/notes.md
+          gh release create $tag $zip "$zip.sha256" --target $env:GITHUB_SHA --latest --title '罪城暖暖工作台 v1.0.2 · 独立版' --notes-file release/notes.md
           if ($LASTEXITCODE -ne 0) { throw 'Release failed' }
+
 
 
 

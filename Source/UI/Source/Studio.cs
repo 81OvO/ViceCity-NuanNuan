@@ -478,13 +478,13 @@ internal sealed class FacePage : UserControl
     internal void LoadSelection(Person selected)
     {
         if (Busy) return;
-        templates.SelectedIndex = 0;
         try {
-            FillInput(FaceImport.FromPerson(selected).Config());
+            string config = FaceImport.FromPerson(selected).Config();
+            templates.SelectedIndex = 0;
+            FillInput(config);
             result.Text = "已带入 " + selected.Id + " 的本次采集数据。";
         } catch (FormatException error) {
-            input.Clear();
-            result.Text = "带入失败。" + error.Message;
+            result.Text = "带入失败，草稿未变。" + error.Message;
         }
     }
 
@@ -612,19 +612,28 @@ internal sealed class FacePage : UserControl
     private void PasteClipboard()
     {
         try {
-            string text = Clipboard.GetText();
-            templates.SelectedIndex = 0;
-            if (String.IsNullOrWhiteSpace(text) || text.Length > FaceImport.TextLimit) {
-                input.Clear();
-                result.Text = "剪贴板需要一份完整的人物记录，长度上限 65,536 字符。";
-                return;
-            }
-            if (input.Text == text) ValidateInput();
-            else input.Text = text;
-            result.Clear();
+            PasteRecord(Clipboard.GetText());
         } catch (System.Runtime.InteropServices.ExternalException) {
             result.Text = "剪贴板暂不可用，请重试。";
         }
+    }
+
+    internal void PasteRecord(string text)
+    {
+        if (Busy) return;
+        try {
+            if (text != null && text.Length <= FaceImport.TextLimit &&
+                System.Text.RegularExpressions.Regex.IsMatch(text.Trim(), @"^(?:0[xX])?[0-9a-fA-F]{16}$"))
+                throw new FormatException("只有模型 ID 无法换脸。请在「ID 抓取」中复制采集记录或直接带入换脸。");
+            FaceImport.Parse(text);
+        } catch (FormatException error) {
+            result.Text = "粘贴失败，草稿未变。" + error.Message;
+            return;
+        }
+        templates.SelectedIndex = 0;
+        if (input.Text == text) ValidateInput();
+        else input.Text = text;
+        result.Text = "已粘贴到草稿，尚未应用。";
     }
 
     private void ValidateInput()

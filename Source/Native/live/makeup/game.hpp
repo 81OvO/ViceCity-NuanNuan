@@ -109,6 +109,7 @@ enum EngineCall {
     Category, Collection, Copy, Insert, Remove, Appearance, Loaded, Apply, Release,
     RemoveWorn, ItemInfo, ReleaseModelLook, EngineCount
 };
+enum class Dispatch { Skipped, Interrupted, Completed };
 struct EngineSite { const char* name; uintptr_t offset; uint64_t hash; };
 inline constexpr EngineSite sites[] = {
     {"_GET_KIT_CATEGORY", 0x03E862D0, 0xDD880D8F2B9452E2ull},
@@ -418,15 +419,20 @@ public:
         return live::Reason::Ready;
     }
 
-    std::array<uint64_t, 2> call(EngineCall native, std::initializer_list<uint64_t> args = {}) const {
+    std::array<uint64_t, 2> call(EngineCall native, std::initializer_list<uint64_t> args = {},
+                                 Dispatch* dispatch = nullptr) const {
+        if (dispatch) *dispatch = Dispatch::Skipped;
         if (faulted_ || !nn::valid() || native >= EngineCount || args.size() != widths[native]) return {};
         const auto& site = sites[native];
         if (!guard(nativeHandler(image_ + site.offset, site.hash))) return {};
         uint64_t input[8]{}, output[8]{};
         std::copy(args.begin(), args.end(), input);
         Context call{input, output, static_cast<int32_t>(args.size()), 0};
-        if (!nn::valid() || !guard(guardedAction(reinterpret_cast<Handler>(image_ + site.offset), &call)) ||
+        if (!nn::valid()) return {};
+        if (dispatch) *dispatch = Dispatch::Interrupted;
+        if (!guard(guardedAction(reinterpret_cast<Handler>(image_ + site.offset), &call)) ||
             !nn::valid()) return {};
+        if (dispatch) *dispatch = Dispatch::Completed;
         return {output[0], output[1]};
     }
     bool healthy() const { return !faulted_; }
@@ -576,13 +582,16 @@ public:
         return list && read(list + 0x288, busy) && !busy && foreground() &&
                sceneCheck() == live::Reason::Ready && nn::valid();
     }
-    bool apply(Ped target, Request request) const {
+    bool apply(Ped target, Request request, Dispatch& dispatch) const {
+        dispatch = Dispatch::Skipped;
         return loaded(request) && writable(target) &&
-               (call(Apply, {target.ref.lo, target.ref.hi, request.lo, request.hi, 0})[0] & 0xFF);
+               (call(Apply, {target.ref.lo, target.ref.hi, request.lo, request.hi, 0}, &dispatch)[0] & 0xFF);
     }
-    void remove(Ped who, Kit kit) const {
-        if (cosmetic(kit) && liveCategory(kit.key) == kit.category && writable(who))
-            call(RemoveWorn, {who.ref.lo, who.ref.hi, kit.key});
+    bool remove(Ped who, Kit kit) const {
+        if (!cosmetic(kit) || liveCategory(kit.key) != kit.category || !writable(who)) return false;
+        Dispatch dispatch{};
+        call(RemoveWorn, {who.ref.lo, who.ref.hi, kit.key}, &dispatch);
+        return dispatch == Dispatch::Completed;
     }
     void releaseCollection(uint32_t id) const { if (id) call(Release, {id}); }
 

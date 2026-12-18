@@ -6,7 +6,7 @@ if (!$BuiltStudio) {
     $BuiltStudio = if ($UiOnly) { Join-Path $PSScriptRoot 'UI' } else { Join-Path $PSScriptRoot 'build\Studio' }
 }
 $ui = '人物工作台/NuanNuanStudio.exe'
-$body = '30DF8DB3E2F2AE6B7C7BE273356ADC877E4D5F3C83C53C2AF786D7BBECD4B197'
+$body = 'AC6116A66F58FAA0DC53D5562F17A2DD619DD62979BD849E7F9F3443C326AEB2'
 
 # This desktop CSC embeds the module GUID twice. Read bytes only, never execute the compared file.
 function Get-NormalizedUiHash([string]$file) {

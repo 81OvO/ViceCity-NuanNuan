@@ -57,6 +57,8 @@ internal sealed class LookPanel : UserControl
 
         var actions = MakeupPage.Rows(1, 0, 0, 0, 100);
         actions.Margin = StudioTheme.Pad(0, 3, 0, 2);
+        LiveMakeupPanel.ReserveButtonCaption(preview, "排队预览勾选部位");
+        LiveMakeupPanel.ReserveButtonCaption(previewWhole, "排队预览抓取整妆");
         preview.Margin = Padding.Empty;
         preview.Tag = "primary";
         actions.Controls.Add(preview, 0, 0);
@@ -121,8 +123,8 @@ internal sealed class LookPanel : UserControl
         picker.Items.Insert(0, look);
         picker.SelectedIndex = 0;
         SelectLayers();
-        ShowSummary(existing != null ? "重复妆容，已选中" : saved ? "已有相同收藏" :
-            look.Overlay ? "仅抓到部分妆层，尚未预览" : "已加入候选，尚未预览");
+        ShowSummary((existing != null ? "重复妆容，已选中" : saved ? "已有相同收藏" : "已抓取") +
+            "，尚未提交。请点「" + (look.Overlay ? "预览勾选部位" : "预览抓取整妆") + "」。");
     }
 
     private NpcLook Selected { get { return picker.SelectedItem as NpcLook; } }

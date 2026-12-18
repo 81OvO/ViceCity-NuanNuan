@@ -177,6 +177,11 @@ internal static class StudioManagerTests
         Assert(Sha(releasePayload)=="9FE996158558F0FAC54641FBC7BFCA118C652C63666DB47BFA9CE2CE17FB48BA", "pinned v1.0.0 nine-file payload");
         string releaseHead = "NN3+|00000001|" + Sha(String.Join("\n", H.ToUpperInvariant(), G.ToUpperInvariant(), releasePayload));
         InstallTests.Migration(scope, head, Versions.Release100, releaseHead);
+        string payload101 = String.Join("\n", Versions.Release101.OrderBy(k => k.Key, StringComparer.Ordinal)
+            .Select(k => k.Key + "|" + k.Value));
+        Assert(Sha(payload101)=="CC78CFFF1F6F9CAF109C39595E5B78B9D34F838CEE02A7EC5220C3BD3FC3F09C", "pinned v1.0.1 nine-file payload");
+        string head101 = "NN3+|00000001|" + Sha(String.Join("\n", H.ToUpperInvariant(), G.ToUpperInvariant(), payload101));
+        InstallTests.Migration(scope, head, Versions.Release101, head101);
         InstallTests.Migration(scope, head, Versions.PreviousFiles, oldHead, oldLegacy, Legacy("livecore-1", Old070, Game, H, G, oldPayload));
         Assert(!scope.Accepts(Legacy("livecore-1-073", Old070, Game, H, G, Payload())) &&
                !scope.Accepts(Legacy("other", Old073, Game, H, G, Payload())) &&

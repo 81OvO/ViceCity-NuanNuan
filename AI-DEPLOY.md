@@ -1,6 +1,6 @@
-# 部署指南 · 独立版 v1.0.1
+# 部署指南 · 独立版 v1.0.2
 
-[GitHub 仓库](https://github.com/81OvO/ViceCity-NuanNuan) · [下载 v1.0.1](https://github.com/81OvO/ViceCity-NuanNuan/releases/tag/v1.0.1) · [使用说明](使用说明.md) · [换版与回退](换版指南.md)
+[GitHub 仓库](https://github.com/81OvO/ViceCity-NuanNuan) · [下载 v1.0.2](https://github.com/81OvO/ViceCity-NuanNuan/releases/tag/v1.0.2) · [使用说明](使用说明.md) · [换版与回退](换版指南.md)
 
 ## 确认范围和目录
 
@@ -10,7 +10,7 @@
 2. 游戏参数为含 `game_scarlett_master.exe` 的目录或该 EXE。仅支持 Xbox 1.0.2.1（1794606036），具体摘要见使用说明。管理器不自动搜索目录，也不核验宿主构建。两个参数均用带盘符的本地绝对路径，勿用联接或共享路径。
 3. 核对是否存在旧工作台、旧框架及其记录。若存在，先按换版指南保留资料、核验归属和撤销，切勿自动删改其他组件。无需下载额外的 ScriptHook VI、ViceHook、ASI 或 Everyone Is Mandy。不要启动游戏、强制结束进程、改动游戏原件或代替用户应用外观。
 
-升级前按[换版指南](换版指南.md)备份并用原管理器逐层撤销。v1.0.0 被 xinput1_4.dll 拦截时停止自动操作，先确认第三方组件归属和可恢复性，按其原维护方式完整移出冲突组件。勿代删 DLL、清空安装记录或跨包撤销。v1.0.1 只核验[指定的可选组合](Source/Manager/VISE.md)，不自动安装或更新外部组件。
+勿替用户发送试妆、切换角色或撤销尚未确认的操作。等待用户处理排队、回执与恢复后，再退出程序。升级前按[换版指南](换版指南.md)备份并用原管理器逐层撤销。v1.0.0 被 xinput1_4.dll 拦截时停止自动操作，先确认第三方组件归属和可恢复性，按其原维护方式完整移出冲突组件。勿代删 DLL、清空安装记录或跨包撤销。v1.0.2 只核验[指定的可选组合](Source/Manager/VISE.md)，不自动安装或更新外部组件。
 
 ## 校验并检查
 
@@ -18,7 +18,7 @@
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$zip = 'NuanNuan-v1.0.1.zip'
+$zip = 'NuanNuan-v1.0.2.zip'
 $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
 $expected = ((Get-Content -Raw -LiteralPath "$zip.sha256").Trim() -split '\s+')[0]
 if ($expected -notmatch '^[A-Fa-f0-9]{64}$' -or $hash -ne $expected) { throw 'ZIP 摘要不匹配' }

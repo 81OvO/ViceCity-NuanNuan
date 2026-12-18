@@ -178,19 +178,15 @@ namespace NuanNuanShape
             {
                 bool builtIn = presetNames.SelectedItem == authorShape;
                 presetHint.Text = builtIn ? "内置只读 · 仅体型" : "独立于游戏存档";
-                hints.SetToolTip(loadPreset, builtIn ? "只载入体型草稿，关闭实时预览。脸型和肤色保持不变。" : "将个人存档载入草稿。");
+                hints.SetToolTip(loadPreset, builtIn ? "只载入体型草稿，关闭实时预览。脸型和肤色保持不变。" : "将个人存档载入草稿，关闭实时预览。");
                 UpdateButtons();
             };
             presetNames.DropDown += delegate { RefreshPresets(); };
             apply.Click += delegate { SaveDraft(false); };
             undo.Click += delegate { SaveHistory(false); };
             redo.Click += delegate { SaveHistory(true); };
-            resetAll.Click += delegate
-            {
-                session.ResetAll();
-                RenderFields();
-                MarkEdited();
-            };
+            resetAll.Click += delegate { ResetDraft((message, focus) => MessageBox.Show(this, message, "确认全部还原",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, focus)); };
             reload.Click += delegate { LoadConfig(); scales.Reload(); };
             AcceptButton = apply;
             LoadConfig();
@@ -307,6 +303,26 @@ namespace NuanNuanShape
             try { fields[index].Render(value, index < FirstMuscle || session.LockMuscles); }
             finally { updating = false; }
             MarkEdited();
+        }
+
+        internal void ResetDraft(Func<string, MessageBoxDefaultButton, DialogResult> confirm)
+        {
+            if (session == null) return;
+            bool pending = previewTimer.Enabled;
+            previewTimer.Stop();
+            if (confirm("还原全部体型参数并开启健身外观固定？当前草稿会被替换。\r\n" +
+                "实时预览将关闭，点击“应用并保存”才会改写当前体型配置。整体倍率和个人预设库不变。",
+                MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            {
+                if (pending && preview.Checked) previewTimer.Start();
+                return;
+            }
+            preview.Checked = false;
+            session.ResetAll();
+            RenderFields();
+            UpdateButtons();
+            status.Text = session.HasChanges ? "已还原体型草稿，实时预览已关闭。点击“应用并保存”后生效。" :
+                "当前配置已是还原值，实时预览已关闭。";
         }
 
         private void MarkEdited()
@@ -612,7 +628,8 @@ namespace NuanNuanShape
                 ShapeValues saved;
                 if (!presetStore.Read().Entries.TryGetValue(name, out saved))
                     throw new IOException("找不到这份外观存档。请重新打开名称列表。");
-                LoadDraft(saved, "已载入“" + name + "”到草稿。");
+                preview.Checked = false;
+                LoadDraft(saved, "已载入“" + name + "”到草稿。实时预览已关闭。");
             }
             catch (Exception error)
             {

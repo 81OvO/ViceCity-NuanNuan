@@ -10,10 +10,10 @@ using System.Security.Cryptography;
 
 [assembly: System.Reflection.AssemblyTitle("NuanNuan")]
 [assembly: System.Reflection.AssemblyProduct("NuanNuan")]
-[assembly: System.Reflection.AssemblyVersion("1.0.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.0.1.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.0.1")]
-[assembly: System.Reflection.AssemblyDescription("罪城暖暖工作台 · 独立版 v1.0.1 管理器")]
+[assembly: System.Reflection.AssemblyVersion("1.0.2.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.0.2.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.0.2")]
+[assembly: System.Reflection.AssemblyDescription("罪城暖暖工作台 · 独立版 v1.0.2 管理器")]
 
 class Mirror : Form {
  const string Game=Install.Game, Template=@"人物版本\Studio\NuanNuanRuntime.dll";
@@ -371,11 +371,11 @@ class Mirror : Form {
  }
  Mirror(string[] args){SuspendLayout();
   Font=new Font("Microsoft YaHei UI",10);AutoScaleMode=AutoScaleMode.Dpi;AutoScaleDimensions=new SizeF(96,96);
-  Text="罪城暖暖工作台 · 独立版 v1.0.1 管理器";Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);ClientSize=new Size(786,614);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
+  Text="罪城暖暖工作台 · 独立版 v1.0.2 管理器";Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);ClientSize=new Size(786,614);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
   BackColor=Color.FromArgb(255,245,251);ForeColor=Color.FromArgb(67,33,77);
     var badge=new PictureBox{SizeMode=PictureBoxSizeMode.Zoom,Image=new Icon(Icon,48,48).ToBitmap()};badge.SetBounds(24,11,46,46);Controls.Add(badge);
   LabelAt("罪城暖暖工作台",78,16,18);
-  LabelAt("NuanNuan   /   独立版 v1.0.1",520,25,10);LabelAt("仅限离线剧情。手选两个目录，或拖入运行文件夹和游戏主程序。",25,64,10);
+  LabelAt("NuanNuan   /   独立版 v1.0.2",520,25,10);LabelAt("仅限离线剧情。手选两个目录，或拖入运行文件夹和游戏主程序。",25,64,10);
   Row(runtime,"运行目录",96,0);Row(game,"游戏目录",143,1);
   LabelAt("独立功能",24,193,10);
   LabelAt("人物抓取、换脸、试妆、体型、倍率、肤色与防花妆",125,182,10);

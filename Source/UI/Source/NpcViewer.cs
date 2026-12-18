@@ -971,7 +971,8 @@ internal sealed class MainWindow : NuanNuanWindow
         if (person == null) return;
         try {
             Clipboard.SetText(all ? Describe(person) : person.Key);
-            SetNotice(all ? "已复制采集记录。" : "已复制 " + person.Key);
+            SetNotice(all ? "已复制采集记录。" : "已复制 " + person.Key +
+                (person.Captured == DateTimeOffset.MinValue ? "。换脸前请先采集外观。" : "。换脸请用「带入换脸」或「复制采集记录」。"));
         } catch (System.Runtime.InteropServices.ExternalException) { SetNotice("剪贴板暂不可用，请重试。"); }
         RefreshView();
     }

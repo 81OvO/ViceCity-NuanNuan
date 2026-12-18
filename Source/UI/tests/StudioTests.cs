@@ -43,6 +43,8 @@ internal static class StudioTests
             VerifyLiveMakeup();
             VerifyPreselection(fixtures);
             VerifyTrialGate();
+            VerifyNativeQueue();
+            DraftProtectionTests.Run(fixtures);
             VerifyMakeupGuard();
             VerifyCommand(fixtures);
             VerifyPaletteCommand(fixtures);
@@ -550,6 +552,8 @@ internal static class StudioTests
             Require(request.Poll(path, DateTimeOffset.UtcNow, out look, out info) && look != null && !look.Overlay && look.Layers.Length == 6 &&
                 look.Summary().Contains("眼线、眉妆、睫毛妆"), "six known layer types in full capture");
             var part = look.Choices().Single(x => x.Scope == "仅唇妆");
+            VerifyCapturedButtons(fixtures, look);
+            VerifyCanceledCapture(fixtures, look);
             var store = new LookLibrary(library);
             store.Save(look, "我的整套");
             store.Save(part, "我的唇妆");
@@ -594,6 +598,103 @@ internal static class StudioTests
         }
     }
 
+    private static void VerifyCanceledCapture(string fixtures, NpcLook captured)
+    {
+        foreach (string scenario in new[] { "clean", "accepted", "foreign", "stale", "changed", "checkpoint", "canceled" }) {
+            ulong now = 620000;
+            using (var map = MemoryMappedFile.CreateNew(null, 320))
+            using (var engine = map.CreateViewAccessor())
+            using (var panel = new LiveMakeupPanel(fixtures, Path.Combine(fixtures, "cancel"), () => now)) {
+                panel.ShowConnectionFixture(CreateLiveFixture(FixtureId(), now, map, engine));
+                panel.AcceptLook(captured);
+                var submit = Descendants(panel).OfType<Button>().Single(x => x.Text == "预览抓取整妆");
+                submit.PerformClick();
+                ulong nonce = engine.ReadUInt64(56);
+                Require(engine.ReadInt32(48) == 1 && nonce != 0, "actual captured request outstanding");
+                now += 25001;
+                engine.Write(24, scenario == "stale" ? now - 3000 : now);
+                if (scenario == "accepted") engine.Write(48, 2);
+                if (scenario == "canceled") engine.Write(48, 4);
+                if (scenario == "foreign") engine.Write(64, 102UL);
+                if (scenario == "changed") engine.Write(32, 303UL);
+                if (scenario == "checkpoint") engine.Write(40, 1);
+                string message = panel.RefreshFixture();
+                if (scenario == "clean") {
+                    Require(message.Contains("未收到游戏回执") && submit.Enabled && engine.ReadInt32(48) == 4,
+                        "successful local CAS with fresh unchanged target permits manual retry");
+                    panel.RefreshFixture();
+                    Require(engine.ReadInt32(48) == 4 && engine.ReadUInt64(56) == nonce, "local cancellation never resends");
+                    submit.PerformClick();
+                    Require(engine.ReadInt32(48) == 1 && engine.ReadUInt64(56) != nonce, "manual retry sends a distinct request");
+                    Require(panel.CanClose(), "cancel manual retry fixture");
+                } else {
+                    Require(!submit.Enabled, "no retry on ambiguous cancellation: " + scenario);
+                    if (scenario == "accepted") Require(engine.ReadInt32(48) == 2, "never withdraw accepted request");
+                    if (scenario == "foreign") Require(engine.ReadInt32(48) == 1, "foreign request not canceled");
+                }
+            }
+        }
+        Console.WriteLine("PASS local CAS clean manual retry only; accepted/foreign/stale/changed/checkpoint/external cancellation blocked");
+    }
+
+    private static void VerifyCapturedButtons(string fixtures, NpcLook captured)
+    {
+        const ulong now = 420000;
+        foreach (int count in new[] { 1, 3, 6 }) {
+            using (var map = MemoryMappedFile.CreateNew(null, 320))
+            using (var engine = map.CreateViewAccessor())
+            using (var panel = new LiveMakeupPanel(fixtures, Path.Combine(fixtures, "wire"), () => now)) {
+                panel.ShowConnectionFixture(CreateLiveFixture(FixtureId(), now, map, engine));
+                panel.AcceptLook(captured);
+                var controls = Descendants(panel).ToArray();
+                var selected = count == 1 ? new[] { 2 } : count == 3 ? new[] { 0, 3, 5 } : Enumerable.Range(0, 6).ToArray();
+                if (count < 6)
+                    foreach (int index in selected)
+                        controls.OfType<CheckBox>().Single(x => (string)x.Tag == LookLayer.Categories[index]).Checked = true;
+                var submit = controls.OfType<Button>().Single(x => x.Text == (count == 6 ? "预览抓取整妆" : "预览勾选部位"));
+                Require(submit.Enabled && engine.ReadInt32(48) == 0, "capture and selection alone never submit");
+                engine.Write(56, 123UL);
+                submit.PerformClick();
+                Require(engine.ReadInt32(48) == 0 && panel.RefreshFixture().Contains("未提交"), "new request between display and click");
+                foreach (int code in new[] { 14, 15, 9, 4, 6, 8, 0 }) {
+                    submit.PerformClick();
+                    Require(engine.ReadInt32(48) == 1 && engine.ReadInt32(52) == (count == 6 ? 3 : 4) &&
+                        engine.ReadUInt64(64) == 101 && engine.ReadUInt64(72) == 202 &&
+                        engine.ReadUInt64(80) == now + 15000 && engine.ReadUInt32(88) == count, "V2 button operation, identity, expiry and count");
+                    uint[] categories = { 0x83973CBA, 0x8CBFFD53, 0x9F7CE58F, 0x424F80A0, 0x0242A48F, 0x637BC818 };
+                    for (int i = 0; i < count; ++i) {
+                        int at = 128 + 16 * i;
+                        Require(engine.ReadUInt32(at) == 0xAABB0000U + selected[i] &&
+                            engine.ReadUInt32(at + 4) == categories[selected[i]] && engine.ReadUInt64(at + 8) == 0xA91C77914AB32D95UL,
+                            "captured layer key, category, donor model at native offsets");
+                    }
+                    var payload = new byte[96];
+                    engine.ReadArray(128, payload, 0, 96);
+                    Require(payload.Skip(16 * count).All(x => x == 0), "unused layer bytes cleared");
+                    engine.WriteArray(224, payload, 0, 96);
+                    ReplyLiveFixture(engine, code, engine.ReadUInt64(56));
+                    if (code == 0) {
+                        if (count == 1) engine.Write(32, 303UL);
+                        if (count == 3) engine.Write(0, 0);
+                        // For six layers, a contradictory success lacks the mandatory restore point.
+                    }
+                    string message = panel.RefreshFixture();
+                    Require(!message.Contains("已应用") && engine.ReadInt32(48) == 3, "no false success or automatic retry");
+                    if (code != 0) {
+                        Require(submit.Enabled, "verified refusal allows a fresh manual click");
+                        engine.Write(44, 10);
+                        Require(panel.RefreshFixture().Contains(message), "pause retains the refusal reason");
+                        engine.Write(44, 0);
+                        Require(panel.RefreshFixture().Contains(message) && engine.ReadInt32(48) == 3,
+                            "recovery preserves the refusal, never resubmits");
+                    }
+                    else Require(message.Contains("无法确认"), "ambiguous success remains unconfirmed");
+                }
+            }
+        }
+        Console.WriteLine("PASS capture JSON -> actual buttons -> V2 1/3/6 layers, refusals 14/15/9/4/6/8, stale or contradictory receipts");
+    }
+
     private static void VerifyLiveMakeup()
     {
         MakeupCatalogChoice[] choices = MakeupCatalogChoice.Load();
@@ -614,10 +715,12 @@ internal static class StudioTests
             RejectGameOperation(() => client.Send(known, LiveMakeupOperation.Apply, choices[1].Hash, now), "new target after the UI observation");
             Require(engine.ReadInt32(48) == 0, "target rejection leaves transport idle");
             engine.Write(32, known.Target);
-            client.Send(known, LiveMakeupOperation.Apply, choices[1].Hash, now + 8000);
+            RejectGameOperation(() => client.Send(known, LiveMakeupOperation.Apply, choices[1].Hash, now + 5001), "over five seconds without a story update");
+            Require(engine.ReadInt32(48) == 0, "stopped heartbeat cannot publish");
+            client.Send(known, LiveMakeupOperation.Apply, choices[1].Hash, now + 4000);
             ulong nonce = engine.ReadUInt64(56);
             Require(engine.ReadInt32(48) == 1 && engine.ReadInt32(52) == 1 && nonce != 0 && engine.ReadUInt64(64) == known.Session &&
-                engine.ReadUInt64(72) == known.Target && engine.ReadUInt64(80) == now + 23000 && engine.ReadUInt32(88) == choices[1].Hash,
+                engine.ReadUInt64(72) == known.Target && engine.ReadUInt64(80) == now + 19000 && engine.ReadUInt32(88) == choices[1].Hash,
                 "apply publishes an exact session, target, deadline, nonce, operation and numbered hash even across a brief pause");
             RejectGameOperation(() => client.Send(known, LiveMakeupOperation.Apply, choices[0].Hash, now), "another request while pending");
             engine.Write(48, 2);
@@ -641,7 +744,7 @@ internal static class StudioTests
             engine.Write(40, 1);
             client.Send(client.ReadStatus(now + 23005), LiveMakeupOperation.Restore, 0, now + 23005);
             Require(engine.ReadInt32(52) == 2 && engine.ReadUInt32(88) == 0, "restore carries no makeup hash");
-            Require(client.Poll(now + 38005) == LiveMakeupResult.Expired && engine.ReadInt32(48) == 4, "unaccepted request expires and is canceled atomically");
+            Require(client.Poll(now + 38005) == LiveMakeupResult.LocalTimeout && engine.ReadInt32(48) == 4, "unaccepted request expires and is canceled atomically");
             engine.Write(24, now + 38006);
             client.Send(client.ReadStatus(now + 38006), LiveMakeupOperation.Restore, 0, now + 38006);
             Require(client.CancelBeforeClose() && engine.ReadInt32(48) == 4, "closing cancels only an unaccepted request");
@@ -678,14 +781,106 @@ internal static class StudioTests
         gate.Observe(uncertain);
         Require(!gate.CanPreview(MakeupTrialMode.Pieces, uncertain) && !gate.CanPreview(MakeupTrialMode.Whole, uncertain),
             "disconnected in-flight trial does not unlock another trial");
-        Console.WriteLine("PASS trial gate unknown startup, mismatched restore target, verified restart and lost acknowledgement");
+        var retry = new MakeupTrialGate();
+        retry.Observe(clean);
+        retry.Submitted(MakeupTrialMode.Whole, 11);
+        retry.Observe(new LiveMakeupStatus(1, 2, 4, false, true, 10, 11), LiveMakeupResult.NotReady);
+        Require(retry.CanPreview(MakeupTrialMode.Whole, seen(2, 4, false, 11)),
+            "same target and marker: NotReady without a restore point leaves clean native trial retryable");
+        retry.Submitted(MakeupTrialMode.Whole, 12);
+        retry.Observe(seen(2, 4, true, 12), LiveMakeupResult.NotReady);
+        Require(!retry.CanPreview(MakeupTrialMode.Pieces, seen(2, 4, true, 12)) &&
+                !retry.CanPreview(MakeupTrialMode.Whole, seen(2, 4, true, 12)),
+            "NotReady with conflicting restore evidence stays closed");
+        var wrong = new MakeupTrialGate();
+        wrong.Observe(clean);
+        wrong.Submitted(MakeupTrialMode.Whole, 13);
+        wrong.Observe(seen(2, 4, false, 14), LiveMakeupResult.NotReady);
+        Require(!wrong.CanPreview(MakeupTrialMode.Pieces, seen(2, 4, false, 14)),
+            "NotReady from another request cannot clear the guard");
+        var already = new MakeupTrialGate();
+        already.Observe(clean);
+        already.Submitted(MakeupTrialMode.Pieces, 15);
+        var sameLook = seen(2, 4, true, 15);
+        already.Observe(sameLook, LiveMakeupResult.AlreadySelected);
+        Require(already.Confirmed && already.CanRestore(sameLook) && already.CanPreview(MakeupTrialMode.Pieces, sameLook) &&
+            !already.CanPreview(MakeupTrialMode.Whole, sameLook), "identical layers with a new display restore point preserve trial mode");
+        foreach (var failure in new[] { LiveMakeupResult.Unconfirmed,
+                 LiveMakeupResult.TargetChanged, LiveMakeupResult.WardrobeChanged, LiveMakeupResult.Duplicate }) {
+            var guarded = new MakeupTrialGate();
+            guarded.Observe(clean);
+            guarded.Submitted(MakeupTrialMode.Pieces, 16);
+            var after = seen(2, 4, false, 16);
+            guarded.Observe(after, failure);
+            Require(!guarded.Confirmed && !guarded.CanPreview(MakeupTrialMode.Pieces, after),
+                "ambiguous errors do not unlock manual retries");
+        }
+        Console.WriteLine("PASS trial gate unknown startup, restore identity, verified clean refusal retry, local timeout, Already + restore and lost acknowledgement");
+    }
+
+    private static void VerifyNativeQueue()
+    {
+        var choice = MakeupCatalogChoice.Load()[0];
+        Func<ulong, ulong, bool, int, bool, ulong, LiveMakeupStatus> status =
+            (session, target, restore, reason, fresh, marker) =>
+                new LiveMakeupStatus(1, session, target, restore, fresh, reason, marker, 10000);
+        Func<ulong, LiveMakeupStatus> sample = at => new LiveMakeupStatus(1, 1, 2, false, true, 0, 0, at);
+        var ready = sample(10000);
+        var paused = status(1, 2, false, 10, true, 0);
+        var stale = status(1, 2, false, 0, false, 0);
+        var unavailable = status(1, 2, false, 5, true, 0);
+        var q = new NativeMakeupQueue();
+        MakeupCatalogChoice submit;
+        Require(q.Start(choice, paused, 10000) && !q.Start(choice, paused, 10001), "one local request at a time");
+        foreach (ulong at in new ulong[] {10000, 10400, 10800})
+            Require(q.Advance(sample(at), true, false, at, out submit) == NativeWait.Pending && submit == null, "not yet stable");
+        Require(q.Advance(new LiveMakeupStatus(1, 1, 2, false, true, 10, 0, 10825), true, false, 10825, out submit) == NativeWait.Blocked && !q.Waiting, "second pause cancels stability");
+        Require(q.Start(choice, paused, 10850), "explicit wait for game");
+        Require(q.Advance(stale, true, false, 10900, out submit) == NativeWait.Pending, "stale heartbeat cannot count");
+        Require(q.Advance(unavailable, false, false, 10950, out submit) == NativeWait.Blocked && !q.Waiting, "switching character invalidates queue even before target changes");
+        Require(q.Advance(sample(10985), true, false, 10985, out submit) == NativeWait.Pending && !q.Waiting && submit == null, "recovery never restarts a canceled queue");
+        Require(q.Start(choice, ready, 11000), "new explicit click after recovery");
+        foreach (ulong at in new ulong[] {11000, 11400, 11800, 12099})
+            Require(q.Advance(sample(at), true, false, at, out submit) == NativeWait.Pending && submit == null, "new continuous window");
+        Require(q.Advance(sample(12100), true, false, 12100, out submit) == NativeWait.Send && submit == choice && !q.Waiting,
+            "stable same-target request submits at 1100 ms");
+        Require(q.Advance(ready, true, false, 12350, out submit) == NativeWait.Pending && submit == null, "never resend");
+        Require(q.Start(choice, ready, 10000), "test repeated heartbeat");
+        foreach (ulong at in new ulong[] {10000, 10400})
+            Require(q.Advance(ready, true, false, at, out submit) == NativeWait.Pending && submit == null, "frozen heartbeat cannot advance readiness");
+        Require(q.Advance(sample(11800), true, false, 11800, out submit) == NativeWait.Blocked && submit == null, "single new sample cannot bridge a freeze");
+        Require(!q.Waiting, "frozen request was canceled");
+        foreach (var bad in new[] { sample(10100), new LiveMakeupStatus(1, 1, 2, false, false, 0, 0, 10450), unavailable }) {
+            Require(q.Start(choice, ready, 10000), "fresh click");
+            q.Advance(sample(10200), true, false, 10200, out submit);
+            Require(q.Advance(bad, true, false, 10450, out submit) == NativeWait.Blocked && !q.Waiting, "bad status cancels queue");
+        }
+        Require(q.Start(choice, ready, 20000), "test expiry");
+        Require(q.Advance(ready, true, false, 34999, out submit) == NativeWait.Pending &&
+            q.Advance(ready, true, false, 35000, out submit) == NativeWait.Expired && submit == null, "hard 15-second deadline");
+        Require(q.Start(choice, ready, 40000), "test changed target");
+        Require(q.Advance(status(1, 3, false, 0, true, 0), true, false, 40100, out submit) == NativeWait.TargetChanged && !q.Waiting, "target change cancels");
+        Require(q.Start(choice, ready, 42000), "test changed session");
+        Require(q.Advance(status(2, 2, false, 0, true, 0), true, false, 42100, out submit) == NativeWait.TargetChanged && !q.Waiting, "session change cancels");
+        Require(q.Start(choice, ready, 44000), "test changed restore status");
+        Require(q.Advance(status(1, 2, true, 0, true, 0), true, false, 44100, out submit) == NativeWait.Blocked && !q.Waiting, "restore-state change cancels");
+        Require(q.Start(choice, ready, 45000), "test gate change");
+        Require(q.Advance(ready, false, false, 45100, out submit) == NativeWait.Blocked && !q.Waiting, "mode gate refusal cancels");
+        Require(q.Start(choice, ready, 46000), "test disconnect");
+        Require(q.Advance(null, false, false, 46100, out submit) == NativeWait.TargetChanged && !q.Waiting, "unavailable connection cancels");
+        Require(q.Start(choice, ready, 48000), "test poll gap");
+        Require(q.Advance(sample(48000), true, false, 48000, out submit) == NativeWait.Pending &&
+            q.Advance(sample(49100), true, false, 49100, out submit) == NativeWait.Blocked && !q.Waiting, "unobserved timer gap cannot count");
+        Require(q.Start(choice, ready, 49200) && q.Cancel() && q.Advance(ready, true, false, 49350, out submit) == NativeWait.Pending && submit == null, "manual cancellation is final");
+        Console.WriteLine("PASS native local queue: fake clock, ready dips, pause, heartbeat, timeout, target/session, gate, disconnect and one attempt");
     }
 
     private static void VerifyPreselection(string fixtures)
     {
+        ulong fakeNow = LiveMakeupConnection.GetTickCount64();
         using (MemoryMappedFile map = MemoryMappedFile.CreateNew(null, 320))
         using (MemoryMappedViewAccessor engine = map.CreateViewAccessor())
-        using (var panel = new LiveMakeupPanel(Path.Combine(fixtures, "offline"), Path.Combine(fixtures, "favorites"))) {
+        using (var panel = new LiveMakeupPanel(Path.Combine(fixtures, "offline"), Path.Combine(fixtures, "favorites"), () => fakeNow)) {
             var controls = Descendants(panel).ToArray();
             Func<string, ComboBox> field = name => controls.OfType<ComboBox>().Single(c => c.AccessibleName == name);
             Func<string, Button> button = text => controls.OfType<Button>().Single(c => c.Text == text);
@@ -697,6 +892,12 @@ internal static class StudioTests
             CheckBox eye = controls.OfType<CheckBox>().Single(c => c.AccessibleName == "选择妆层：眼影");
             TextBox search = controls.OfType<TextBox>().Single(c => c.AccessibleName == "搜索原生套妆");
             Button clear = button("清空搜索");
+            Label liveStatus = controls.OfType<Label>().Single(c => c.AccessibleName == "实时试妆状态");
+            int statusHeight = liveStatus.Height;
+            liveStatus.Text = "游戏暂无法换妆。可在角色可操控时重试。可先选妆。提交后请在 15 秒内切回游戏并恢复操控。无法确认当前试妆，已暂停新的试妆。若恢复可用，请先恢复并等待确认。";
+            panel.PerformLayout();
+            Require(!liveStatus.AutoSize && liveStatus.Height == statusHeight && liveStatus.Height >= StudioTheme.Px(64),
+                "status area uses fixed height while long and short messages alternate");
             search.Text = "Sunset Blush";
             Require(native.Items.OfType<MakeupCatalogChoice>().Single().Number == 63 && !apply.Enabled,
                 "native search can find an English name with no game write");
@@ -711,7 +912,7 @@ internal static class StudioTests
             native.SelectedIndex = 69;
             Require(native.Enabled && native.Items.Count == 70 && !apply.Enabled && !restore.Enabled,
                 "all 69 native looks are selectable without a game; no write actions");
-            var client = CreateLiveFixture(FixtureId(), LiveMakeupConnection.GetTickCount64(), map, engine);
+            var client = CreateLiveFixture(FixtureId(), fakeNow, map, engine);
             panel.ShowConnectionFixture(client);
             engine.Write(32, 0UL);
             engine.Write(40, 1);
@@ -808,9 +1009,33 @@ internal static class StudioTests
             Require(engine.ReadInt32(48) == 0, "pause between update and step never silently queues");
             panel.RefreshFixture();
             apply.PerformClick();
-            Require(engine.ReadInt32(48) == 1 && engine.ReadUInt32(88) == 0xD7286217 && engine.ReadUInt64(72) == 202 &&
-                !apply.Enabled && !preview.Enabled && panel.RefreshFixture().Contains("等待确认"), "explicit queued native request");
+            Require(engine.ReadInt32(48) == 0 && panel.RefreshFixture().Contains("尚未发给游戏") &&
+                button("取消排队").Enabled && !apply.Enabled && !preview.Enabled, "native click waits locally with no game request");
+            panel.SetPageVisible(false);
+            Require(!button("取消排队").Enabled && engine.ReadInt32(48) == 0, "page change cancels local queue");
+            panel.SetPageVisible(true);
+            Require(panel.RefreshFixture().Contains("排队已取消") && engine.ReadInt32(48) == 0, "return to page cannot restart queue");
+            apply.PerformClick();
+            panel.AcceptLook(look("A"));
+            Require(!button("取消排队").Enabled && engine.ReadInt32(48) == 0, "accepting a captured look cancels native trial");
+            apply.PerformClick();
+            Require(panel.CanClose() && engine.ReadInt32(48) == 0, "local queue does not block close or send");
+            apply.PerformClick();
+            Require(engine.ReadInt32(48) == 0, "a fresh explicit click starts a new local queue");
             engine.Write(44, 0);
+            panel.RefreshFixture();
+            Action advance = () => {
+                fakeNow += 250; engine.Write(24, fakeNow); panel.RefreshFixture();
+            };
+            for (int i = 0; i < 4; i++) {
+                advance();
+                Require(engine.ReadInt32(48) == 0, "do not send before stable readiness");
+            }
+            advance();
+            Require(engine.ReadInt32(48) == 1 && engine.ReadUInt32(88) == 0xD7286217 && engine.ReadUInt64(72) == 202 &&
+                !apply.Enabled && !preview.Enabled && panel.RefreshFixture().Contains("等待确认"), "one normal request after stable readiness");
+            panel.SetPageVisible(false);
+            Require(engine.ReadInt32(48) == 1, "page change preserves submitted request until reply");
             engine.Write(40, 1);
             ReplyLiveFixture(engine, 0, engine.ReadUInt64(56));
             Require(panel.RefreshFixture().Contains("游戏返回已应用") && apply.Enabled && !preview.Enabled && restore.Enabled,
@@ -819,9 +1044,12 @@ internal static class StudioTests
             Require(engine.ReadInt32(48) != 1, "active candidate navigation does not implicitly apply");
             preview.PerformClick();
             Require(engine.ReadInt32(48) != 1, "cannot overlay a part on top of a deliberate active whole look");
+            apply.PerformClick();
+            Require(engine.ReadInt32(48) != 1 && button("取消排队").Enabled, "a same-mode trial can be queued locally");
             restore.PerformClick();
-            Require(engine.ReadInt32(48) == 1 && !apply.Enabled && !preview.Enabled && !restore.Enabled,
-                "only Restore is sent, and no trial is possible while restore is in flight");
+            Require(engine.ReadInt32(48) == 1 && engine.ReadInt32(52) == 2 && !button("取消排队").Enabled &&
+                !apply.Enabled && !preview.Enabled && !restore.Enabled,
+                "restore cancels the local queue, submits only Restore and blocks new trials");
             engine.Write(40, 0);
             ReplyLiveFixture(engine, 1, engine.ReadUInt64(56));
             Require(panel.RefreshFixture().Contains("游戏返回已恢复试妆前妆容") && apply.Enabled && preview.Enabled,

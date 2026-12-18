@@ -200,6 +200,7 @@ internal sealed class PalettePage : UserControl
 
     private void UpdateSelection()
     {
+        foreach (PalettePresetCard card in cards) card.Enabled = !requesting;
         PalettePreset selection = Selection;
         chosen.Text = selection == null ? "未选择" : selection.NameFor(state == null ? null : state.role);
         apply.Enabled = !requesting && state != null && state.ok && state.canApply && selection != null &&

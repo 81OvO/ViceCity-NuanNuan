@@ -56,6 +56,8 @@ class Worker {
         std::optional<Snapshot> divergent{};
         uint64_t divergentAt{}, nextRead{};
         unsigned stableReads{};
+        makeup::Kits removing{};
+        unsigned exactReads{};
     };
 
     Game& game_;
@@ -154,7 +156,7 @@ class Worker {
         lostRestore_ = false;
         expected_ = a.desired;
         if (!wholeWardrobe) return finish(Result::Unconfirmed);
-        return finish(a.before.cosmetics == a.desired && !a.gateEntered ? Result::Already : Result::Applied);
+        return finish(a.before.cosmetics == a.desired ? Result::Already : Result::Applied);
     }
 
     // Reassembly may briefly expose an incomplete list even after the busy
@@ -213,8 +215,16 @@ class Worker {
         }
         // This compensates a confirmed still-current transaction. It is never a retry of the new look.
         game_.trace.stage("rollback", a.undoCollection);
-        game_.trace.detail(game_.apply(subject_, request) ? "undo-accepted" : "undo-rejected");
+        makeup::Dispatch dispatch{};
+        const bool accepted = game_.apply(subject_, request, dispatch);
+        if (dispatch != makeup::Dispatch::Completed) {
+            game_.trace.detail(dispatch == makeup::Dispatch::Skipped ? "undo-not-submitted" : "undo-interrupted");
+            discardRestore();
+            return finish(Result::Unconfirmed);
+        }
+        game_.trace.detail(accepted ? "undo-accepted" : "undo-rejected");
         a.phase = Phase::Undo;
+        a.removing.clear();
         a.surplusRemoved = false;
         a.confirmedAt = 0;
         a.deadline = now + 3000;
@@ -438,8 +448,18 @@ public:
             if (bridge_.now() >= a.command.expires) return preserved(Result::Expired);
             a.phase = Phase::Confirm;
             a.deadline = now + 3500;
-            a.wrote = a.collection != 0;
-            a.applyAccepted = !a.wrote || game_.apply(subject_, request);
+            makeup::Dispatch dispatch{};
+            a.applyAccepted = !a.collection || game_.apply(subject_, request, dispatch);
+            a.wrote = dispatch != makeup::Dispatch::Skipped;
+            if (dispatch == makeup::Dispatch::Interrupted) {
+                game_.trace.detail("apply-interrupted");
+                discardRestore();
+                return finish(Result::Unconfirmed);
+            }
+            if (a.collection && !a.wrote) {
+                game_.trace.detail("apply-not-submitted");
+                return preserved(Result::NotReady);
+            }
             game_.trace.stage("confirm", a.collection);
             game_.trace.detail(!a.wrote ? "unchanged" : a.applyAccepted ? "apply-accepted" : "apply-rejected");
             // Read back on later frames after the wearer assembly has completed.
@@ -452,6 +472,7 @@ public:
         Reason failure = Reason::Wardrobe;
         if (!game_.snapshot(subject_, checked, &failure)) {
             ++game_.trace.unavailable;
+            a.exactReads = 0;
             a.divergent.reset();
             a.confirmedAt = 0;
             if (now < a.deadline) {
@@ -467,8 +488,41 @@ public:
         const bool changed = !checked.sameNonMakeup(a.before);
         game_.trace.sample(a.before, checked, desired, changed);
         if (auto takeover = observed(checked)) return takeover;
-        if (changed) return settle(checked, now, confirmed);
+        if (!a.removing.empty()) {
+            const auto extras = makeup::outside(checked.cosmetics, desired);
+            if (!makeup::subset(desired, checked.cosmetics) ||
+                (extras != a.removing && (extras.size() + 1 != a.removing.size() ||
+                 !std::equal(extras.begin(), extras.end(), a.removing.begin() + 1)))) {
+                game_.trace.detail("surplus-taken-over");
+                discardRestore(true);
+                return finish(Result::External);
+            }
+            if (extras != a.removing) a.removing.clear();
+        }
+        if (changed) {
+            a.exactReads = 0;
+            return settle(checked, now, confirmed);
+        }
         a.divergent.reset();
+        // A handler's false return alone cannot prove a delayed change belongs
+        // to us. Never compensate an exact match on that evidence. Keep manual
+        // undo only after uninterrupted wardrobe and display confirmation.
+        if (!undo && !a.applyAccepted && checked.cosmetics == desired) {
+            if (now >= a.deadline || bridge_.now() >= a.command.expires) {
+                game_.trace.detail("rejected-exact-timeout");
+                discardRestore();
+                return finish(Result::Unconfirmed);
+            }
+            if (a.observedAdditions.empty() || !bridge_.confirmed(subject_)) {
+                a.exactReads = 0;
+                return {};
+            }
+            if (!a.exactReads++) a.confirmedAt = now;
+            if (a.exactReads < 3 || now - a.confirmedAt < 350) return {};
+            game_.trace.detail("rejected-exact-readback");
+            if (confirmed) *confirmed = checked;
+            return succeeded(false);
+        }
         if ((undo || a.applyAccepted) && makeup::subset(desired, checked.cosmetics)) {
             if (checked.cosmetics == desired) {
                 if (undo || bridge_.confirmed(subject_)) {
@@ -481,12 +535,16 @@ public:
                 } else a.confirmedAt = 0;
             } else {
                 a.confirmedAt = 0;
-                if (!a.surplusRemoved && now < a.deadline) {
-                    for (const auto& kit : makeup::outside(checked.cosmetics, desired)) {
-                        if (bridge_.now() >= a.command.expires) break;
-                        game_.remove(subject_, kit);
-                        a.surplusRemoved = true;
+                // Removing even one layer can start a new assembly. Await
+                // its exact effect on a fresh callback before touching another.
+                if (a.removing.empty() && now < a.deadline && bridge_.now() < a.command.expires) {
+                    a.removing = makeup::outside(checked.cosmetics, desired);
+                    if (!game_.remove(subject_, a.removing.front())) {
+                        game_.trace.detail("surplus-not-confirmed");
+                        discardRestore();
+                        return finish(Result::Unconfirmed);
                     }
+                    a.surplusRemoved = true;
                 }
             }
         } else a.confirmedAt = 0;

@@ -90,7 +90,7 @@ struct FakeGame {
     unsigned stallId{}, failId{};
     Kits requested{Picked};
     mutable unsigned snapshots{};
-    bool assembling{};
+    bool assembling{}, assembleAfterRemoval{}, blocked{}, delayedRemoval{}, interrupted{};
     unsigned applies{}, removes{}, releases{}, nextCollection{1};
     std::map<uint32_t, uint32_t> categories;
     std::map<uint64_t, bool> resources;
@@ -134,7 +134,9 @@ struct FakeGame {
     }
     uint32_t request(uint32_t id) const { assert(id && collections.contains(id)); return id; }
     bool loaded(uint32_t request) const { return request && !loading && request != stallId; }
-    bool apply(Ped, uint32_t request) {
+    bool apply(Ped, uint32_t request, Dispatch& dispatch) {
+        dispatch = blocked ? Dispatch::Skipped : interrupted ? Dispatch::Interrupted : Dispatch::Completed;
+        if (blocked) return false;
         ++applies;
         const auto& desired = collections.at(request);
         if (partial) {
@@ -145,9 +147,15 @@ struct FakeGame {
         if constexpr (requires { look.clothes; }) {
             if (changedClothing) ++look.clothes;
         }
-        return !reject;
+        return !reject && !interrupted;
     }
-    void remove(Ped, Kit kit) { ++removes; std::erase(look.cosmetics, kit); }
+    bool remove(Ped, Kit kit) {
+        if (assembling) return false;
+        ++removes;
+        if (!delayedRemoval) std::erase(look.cosmetics, kit);
+        assembling = assembleAfterRemoval;
+        return true;
+    }
     void releaseCollection(uint32_t id) { if (id) { assert(collections.erase(id) == 1); ++releases; } }
 };
 
@@ -448,13 +456,15 @@ void transactionTests() {
         assert(f.advance()->second == Result::BridgeUnavailable);
         assert(f.game.look == Look{} && f.game.applies == 0 && f.game.releases == 2);
     }
-    {
+    for (const auto op : {Op::Parts, Op::Whole, Op::Apply}) {
         Fixture f;
         f.game.look.cosmetics = {Picked};
-        assert(!f.start(f.command()));
+        f.game.categories[Picked.key] = Picked.category;
+        const auto cmd = op == Op::Apply ? f.command() : f.capture({{Picked.key, Blush, 0}}, 1, op);
+        assert(!f.start(cmd));
         assert(!f.advance());
         assert(!f.advance());
-        assert(f.advance(150)->second == Result::Applied);
+        assert(f.advance(150)->second == Result::Already);
         assert(f.worker.canRestore() && f.bridge.enabled);
         assert(!f.start(f.command(2, Op::Restore)));
         assert(!f.advance());
@@ -475,6 +485,109 @@ void transactionTests() {
 }
 
 void recoveryTests() {
+    {
+        Fixture f;
+        f.game.interrupted = true;
+        assert(!f.start(f.command()));
+        assert(f.advance()->second == Result::Unconfirmed && !f.worker.canRestore());
+        assert(f.game.applies == 1 && !f.bridge.leaves && f.game.releases == 2);
+        assert(f.game.look.cosmetics == Kits{Picked});
+    }
+    for (bool interrupted : {false, true}) {
+        Fixture f;
+        f.game.reject = f.game.partial = true;
+        assert(!f.start(f.command()) && !f.advance());
+        f.game.interrupted = interrupted;
+        f.game.blocked = !interrupted;
+        assert(f.advance(3500)->second == Result::Unconfirmed && !f.worker.canRestore());
+        assert(f.game.applies == (interrupted ? 2 : 1) && !f.game.removes);
+    }
+    {
+        Fixture f;
+        f.game.blocked = true;
+        assert(!f.start(f.command()));
+        assert(f.advance()->second == Result::NotReady && !f.worker.canRestore());
+        assert(!f.game.applies && !f.bridge.enabled && f.game.releases == 2);
+    }
+    for (unsigned i = 0; i < 4; ++i) {
+        Fixture f;
+        f.game.reject = true;
+        assert(!f.start(f.command()) && !f.advance());
+        f.game.look.cosmetics = {Picked};
+        assert(!f.advance() && !f.advance(175));
+        if (i == 0) {
+            f.bridge.renderReady = false;
+            assert(!f.advance(175));
+            f.bridge.renderReady = true;
+            assert(!f.advance(175));
+            assert(f.advance(3500)->second == Result::Unconfirmed);
+        } else if (i == 1) {
+            f.player = {2};
+            assert(f.advance(175)->second == Result::TargetChanged);
+        } else if (i == 2) {
+            assert(f.advance(175, false)->second == Result::Unconfirmed);
+        } else {
+            assert(f.advance(14000)->second == Result::Unconfirmed);
+        }
+        assert(!f.worker.canRestore() && f.game.applies == 1 && !f.game.removes);
+    }
+    for (bool all : {false, true}) {
+        Fixture f;
+        f.game.partial = f.game.delayedRemoval = true;
+        f.game.look.cosmetics = {Original, Manual};
+        assert(!f.start(f.command()) && !f.advance() && !f.advance() && !f.advance(50));
+        assert(f.game.removes == 1);
+        std::erase(f.game.look.cosmetics, Manual);
+        if (all) std::erase(f.game.look.cosmetics, Original);
+        assert(f.advance()->second == Result::External && f.game.removes == 1);
+    }
+    for (const auto op : {Op::Parts, Op::Whole, Op::Apply}) {
+        Fixture f;
+        f.game.categories[Picked.key] = Picked.category;
+        const auto cmd = op == Op::Apply ? f.command() : f.capture({{Picked.key, Blush, 0}}, 1, op);
+        f.game.reject = true;
+        assert(!f.start(cmd) && !f.advance());
+        f.game.reject = false;
+        f.game.look.cosmetics = {Picked};
+        assert(!f.advance() && !f.advance(175));
+        const auto outcome = f.advance(175);
+        if (!outcome) {
+            // Reproduce the original timeout and compensation before failing.
+            assert(!f.advance(3200) && !f.advance());
+            const auto rollback = f.advance(150);
+            assert(rollback && rollback->second == Result::RolledBack && f.game.look == Look{});
+            std::fprintf(stderr, "Exact delayed readback was undone (apply calls=%u)\n", f.game.applies);
+        }
+        assert(outcome && outcome->second == Result::Unconfirmed && f.worker.canRestore());
+        assert(f.game.look.cosmetics == Kits{Picked} && f.game.applies == 1);
+        assert(!f.start(f.command(2, Op::Restore)));
+        f.expect(Result::Restored);
+        assert(f.game.look == Look{} && !f.bridge.enabled);
+    }
+    for (const auto op : {Op::Parts, Op::Whole, Op::Apply}) {
+        Fixture f;
+        f.game.categories[Picked.key] = Picked.category;
+        f.game.look.cosmetics = {Original, Manual};
+        const auto original = f.game.look;
+        const auto cmd = op == Op::Apply ? f.command() : f.capture({{Picked.key, Blush, 0}}, 1, op);
+        f.game.partial = f.game.assembleAfterRemoval = true;
+        assert(!f.start(cmd) && !f.advance() && !f.advance());
+        assert(f.game.removes == 1 && f.game.assembling);
+        assert(!f.advance(10));
+        f.game.assembling = false;
+        assert(!f.advance(100));
+        if (op != Op::Parts) {
+            assert(f.game.removes == 2 && f.game.assembling);
+            f.game.assembling = false;
+            assert(!f.advance());
+        }
+        assert(f.advance(150)->second == Result::Applied && f.worker.canRestore());
+        assert(f.game.look.cosmetics == (op == Op::Parts ? Kits{Picked, Manual} : Kits{Picked}));
+        assert(!f.start(f.command(2, Op::Restore)));
+        f.expect(Result::Restored);
+        assert(f.game.look == original && f.game.applies == 2 && f.game.releases == 4);
+    }
+    std::puts("Separate wardrobe assembly per surplus layer, all three operations and restore passed.");
     {
         Fixture f;
         auto cmd = f.command();

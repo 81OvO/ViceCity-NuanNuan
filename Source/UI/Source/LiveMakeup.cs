@@ -25,7 +25,9 @@ internal enum LiveMakeupResult
     Unconfirmed = 12,
     NativeUnavailable = 13,
     MissingLayer = 14,
-    MissingDonor = 15
+    MissingDonor = 15,
+    // UI-only outcome. Never accept this code from the V2 channel.
+    LocalTimeout = 100
 }
 
 internal sealed class LiveMakeupStatus
@@ -37,8 +39,9 @@ internal sealed class LiveMakeupStatus
     internal readonly bool CanRestore;
     internal readonly bool HeartbeatFresh;
     internal readonly ulong RequestMarker;
+    internal readonly ulong HeartbeatStamp;
 
-    internal LiveMakeupStatus(int capability, ulong session, ulong target, bool canRestore, bool heartbeatFresh, int reason = 0, ulong requestMarker = 0)
+    internal LiveMakeupStatus(int capability, ulong session, ulong target, bool canRestore, bool heartbeatFresh, int reason = 0, ulong requestMarker = 0, ulong heartbeatStamp = 0)
     {
         Capability = capability;
         Reason = reason;
@@ -47,6 +50,7 @@ internal sealed class LiveMakeupStatus
         CanRestore = canRestore;
         HeartbeatFresh = heartbeatFresh;
         RequestMarker = requestMarker;
+        HeartbeatStamp = heartbeatStamp;
     }
 
     // V2 originally reserved byte offset 44 (zero). Only reason 10 can queue
@@ -72,7 +76,7 @@ internal sealed class LiveMakeupConnection : IDisposable
     private const int Completed = 3;
     private const int Canceled = 4;
     private const ulong HeartbeatTimeout = 2500;
-    private const ulong PauseWindow = 15000;
+    private const ulong PauseWindow = 5000; // Native story callbacks reset the session after this gap.
     private const ulong RequestLifetime = 15000;
     private const ulong ResponseGracePeriod = 10000;
 
@@ -145,9 +149,11 @@ internal sealed class LiveMakeupConnection : IDisposable
             if (session != view.ReadUInt64(16) || target != view.ReadUInt64(32) || reason != view.ReadInt32(44) ||
                 heartbeat != view.ReadUInt64(24) || capability != view.ReadInt32(12) ||
                 requestMarker != view.ReadUInt64(56) || canRestore != (view.ReadInt32(40) == 1)) continue;
-            var status = new LiveMakeupStatus(capability, session, target, canRestore, fresh, reason, requestMarker);
+            var status = new LiveMakeupStatus(capability, session, target, canRestore, fresh, reason, requestMarker, heartbeat);
+            if (!Waiting && age > PauseWindow)
+                throw new IOException("游戏状态已超过 5 秒未更新。请切回游戏，重新确认角色后再试。");
             if (!fresh && !Waiting && (previous == null || !previous.Ready || !status.Ready ||
-                !status.SameTarget(previous) || age > PauseWindow))
+                !status.SameTarget(previous)))
                 throw new IOException("游戏状态已过期。可先选妆，请切回游戏操控角色。");
             return status;
         }
@@ -189,6 +195,8 @@ internal sealed class LiveMakeupConnection : IDisposable
                 throw new IOException("当前试妆状态已变化，未提交请求。");
             if (stepping && (shown.QueueOnly || status.QueueOnly))
                 throw new IOException("已选中。请点击预览后切回游戏。");
+            if (stepping && operation == LiveMakeupOperation.Apply && status.HeartbeatStamp < shown.HeartbeatStamp)
+                throw new IOException("角色状态已变化，请重新确认后试用。");
             if (operation == LiveMakeupOperation.Restore && !status.CanRestore)
                 throw new IOException("当前妆容没有可用的试妆前状态。");
 
@@ -211,9 +219,14 @@ internal sealed class LiveMakeupConnection : IDisposable
     {
         if (pending == null) return null;
         int state = CompareState(Idle, Idle);
-        if (state == Submitted && now >= pending.Deadline && CompareState(Canceled, Submitted) == Submitted) {
-            Finish();
-            return LiveMakeupResult.Expired;
+        if (state == Submitted && now >= pending.Deadline) {
+            VerifyPendingRequest();
+            state = CompareState(Canceled, Submitted);
+            if (state == Submitted) {
+                VerifyPendingRequest();
+                Finish();
+                return LiveMakeupResult.LocalTimeout;
+            }
         }
         if (state == Accepted && now >= pending.Deadline + ResponseGracePeriod)
             throw new IOException("游戏未返回本次试妆的确认结果。");
@@ -233,6 +246,18 @@ internal sealed class LiveMakeupConnection : IDisposable
                 throw new IOException("游戏返回了未知的试妆结果，无法确认当前妆容。");
             return (LiveMakeupResult)code;
         } finally { Finish(); }
+    }
+
+    private void VerifyPendingRequest()
+    {
+        bool matches = view.ReadUInt64(56) == pending.Nonce && view.ReadUInt64(64) == pending.Session &&
+            view.ReadUInt64(72) == pending.Target && view.ReadUInt64(80) == pending.Deadline &&
+            view.ReadUInt32(88) == pending.Hash && view.ReadInt32(52) == (int)pending.Operation;
+        for (int i = 0; matches && i < 96; ++i)
+            matches = view.ReadByte(128 + i) == (pending.Layers == null ? 0 : pending.Layers[i]);
+        if (matches) return;
+        Finish();
+        throw new IOException("试妆请求已变化，无法确认是否撤回。");
     }
 
     internal bool CancelBeforeClose()

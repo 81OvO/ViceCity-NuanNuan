@@ -89,6 +89,15 @@ static class Acceptance {
                 panel.GetType().GetField("reconnectAt",All).SetValue(panel,0UL);
                 makeup.Step("run");
                 Until(()=>preview.Enabled,"real mapped client enables preview after synthetic authorization");
+                var apply=Field<Button>(panel,"apply");
+                var cancel=Field<Button>(panel,"cancelNative");
+                picker.SelectedIndex=1;
+                apply.PerformClick();
+                Check(cancel.Enabled&&!apply.Enabled&&!preview.Enabled&&feedback.Text.Contains("尚未发给游戏"),
+                    "native local queue blocks other trials before send");
+                cancel.PerformClick();
+                Check(!cancel.Enabled&&apply.Enabled&&preview.Enabled&&feedback.Text.Contains("已取消本地排队"),
+                    "cancel native queue and allow manual preview");
                 Check(!parts.Enabled,"parts require an explicit selection");
                 var one=checks.First(c=>c.Enabled);
                 one.Checked=true;
@@ -108,6 +117,10 @@ static class Acceptance {
                 Until(()=>take.Enabled&&File.Exists(hist),"full record and history authorized");
                 take.PerformClick();Application.DoEvents();
                 Check(tabs[1].Checked&&Field<Control>(face,"input").Text.Contains("head=CC0BA891"),"production full-record button to face draft");
+                string draft=Field<Control>(face,"input").Text;
+                face.GetType().GetMethod("PasteRecord",All).Invoke(face,new object[]{"0x1234567890ABCDEF"});
+                Check(Field<Control>(face,"input").Text==draft&&Field<Control>(face,"result").Text.Contains("复制采集记录"),
+                    "model ID guidance preserves the captured face draft");
                 Check(!Directory.Exists(Path.Combine(sandbox,"mods"))&&Directory.GetFileSystemEntries(ui).Length==0,"no apply or studio edits");
                 w.Close();Application.DoEvents();
             }

@@ -50,6 +50,19 @@ internal static class Versions
         return stored == id + "|" + TextDigest(String.Join("\n",id,historical,originalGame,suffix));
     }
 
+    // v1.0.1 retained metadata only.
+    internal static readonly Dictionary<string,string> Release101 = new Dictionary<string,string>{
+{@"Studio\人物版本\roles.json","334B1FC5C79382A98F0B3FF1E47BDDF256496E7559CF2D132D39A4629899606C"},
+{@"Studio\人物版本\Studio\NuanNuanRuntime.dll","2B02F8243A7E76B415EDDCE9111BD5AEF3DE49C03CF145B44343B00E0BC73C5E"},
+{@"Studio\人物版本\NuanNuan038Palette.ps1","776A87928A3B057D572DCD42901B1D7820A583F0AFCC643B80EC441069EE81E1"},
+{@"Studio\人物版本\NuanNuanRole.Common.ps1","A341CAA8BBCB335DDA2E6A7D19A603A48C8895C765D510DD841B3BE4F35231F2"},
+{@"Studio\人物工作台\Apply.ps1","9743520107AFE7E2C49CFACA74695582AF85A45698D06E46FFEEA48119934B75"},
+{@"Studio\人物工作台\Palette.ps1","D499EF96A62890620AF6EAAE69120B57586C59019302E0084184A4079535890D"},
+{@"Studio\人物工作台\Studio.Common.ps1","70A60373A5AD96AC3352671714B2548CF0BE7653F291CCB7BF151F80635595E9"},
+{@"Studio\人物工作台\NuanNuanStudio.exe","B53B420B21227638E99CDCFAB5886BEA5C8627254A53BB449CD0AC1D6DEE9BF3"},
+{@"Studio\mods\NuanNuanRuntime.dll","2B02F8243A7E76B415EDDCE9111BD5AEF3DE49C03CF145B44343B00E0BC73C5E"},
+};
+
     // v1.0.0 retained metadata only.
     internal static readonly Dictionary<string,string> Release100 = new Dictionary<string,string>{
 {@"Studio\人物版本\roles.json","06B68FA4B3A4D8FC216CF424125DA6A31ADB453EB2CD0461A044F0066A3C3F1A"},
@@ -82,7 +95,7 @@ internal static class Versions
     {
         if (String.IsNullOrWhiteSpace(h) || String.IsNullOrWhiteSpace(g) || Manifest.Files.Count != 9)
             throw new InvalidDataException("缺少工作台目录、游戏目录或九项组件清单。");
-        return ForManifest(h, g, Manifest.Files, ForManifest(h, g, Release100, ForManifest(h, g, PreviousFiles, null)));
+        return ForManifest(h, g, Manifest.Files, ForManifest(h, g, Release101, ForManifest(h, g, Release100, ForManifest(h, g, PreviousFiles, null))));
     }
 
     static Install.Scope ForManifest(string h, string g, Dictionary<string,string> files, Install.Scope previous)

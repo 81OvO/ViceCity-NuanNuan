@@ -1,10 +1,14 @@
 # 独立工作台原生运行库
 
-## 独立版 v1.0.0 采集与会话
+## 独立版 v1.0.2 实时试妆
+
+2026-12-18。分区试妆、整妆和目录试妆共用以下处理。每次只移除一个多余妆层，等下一次回调核对组装结果再继续。区分未提交、中途打断和已完成的调用。若引擎返回拒绝但随后读到完整目标，不会因此自动撤销，只有连续稳定读回且显示检查通过才保留手动撤回，结果仍标记为未确认。原有妆层已经匹配时报告一致。离线测试无法确认实际画面与引擎时序。
+
+## 采集与会话
 
 本版保留倍率选择协议。参考 Modmee 和 Kerosene 对模型倍率与实例倍率的区分，在已有版本和人物身份校验范围内独立实现只读采集。读取前后复核身份，重复检查数值，两个通道分别验证，失败写入 JSON null。模型倍率接受有限值 0.8 至 1.25，实例的两个偏差必须有限、绝对值均小于 0.3 且相差小于 0.00001。实例倍率等于首个偏差加 1。边界用于数据校验，不代表调节许可或人体测量精度。旧版历史可以保留，本版不按模型名或其他记录补值。
 
-2026-12-15。NuanNuanRuntime.dll 用 runtime\source\build-pricilla.ps1 -StudioCore 构建，文件版本 1.0.0.0 由 version.rc 提供。自研的会话检查和防花妆在 story_session.h、makeup_guard.h 中，直接复用工作台现有运行时、接入点和内存映射。生产版本无需 ScriptHook VI、ViceHook 或外部菜单插件。
+NuanNuanRuntime.dll 用 runtime\source\build-pricilla.ps1 -StudioCore 构建，文件版本 1.0.2.0 由 version.rc 提供。自研的会话检查和防花妆在 story_session.h、makeup_guard.h 中，直接复用工作台现有运行时、接入点和内存映射。生产版本无需 ScriptHook VI、ViceHook 或外部菜单插件。
 
 会话判断保留上游授权。story_session.h 用 C 改写了 modpapi/scripthook-vi 0.7.0 中的剧情判断和布局信息，作者为 Copyright (C) 2026 the ScriptHook VI contributors，GPL-3.0-or-later。上游提交 5ec404df39eb7bc78063e69b4a8e23a517b22e52，具体路径和修改日期见文件头。完整许可见 COPYING。对应源码 https://github.com/modpapi/scripthook-vi/tree/v0.7.0
 
